@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, FormEvent } from 'react'
 import {
   Users,
   Search,
@@ -6,11 +6,15 @@ import {
   MapPin,
   IndianRupee,
   FileSpreadsheet,
-  RefreshCw
+  RefreshCw,
+  AlertCircle,
+  CheckCircle2
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from '@/components/ui/dialog'
 import {
   Table,
   TableBody,
@@ -19,13 +23,31 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { customerApi, CustomerResponse } from '@/services/parties-api'
+import { customerApi, CustomerResponse, CustomerRequest } from '@/services/parties-api'
 import { Link } from 'react-router-dom'
 
 export default function Customers() {
   const [customers, setCustomers] = useState<CustomerResponse[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
+  const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+
+  const [formData, setFormData] = useState<CustomerRequest>({
+    code: '',
+    name: '',
+    contactPerson: '',
+    phone: '',
+    email: '',
+    address: '',
+    city: 'Hajipur',
+    state: 'Bihar',
+    pincode: '844101',
+    gstNumber: '',
+    balance: 0,
+    active: true,
+  })
 
   const setFallbackParties = useCallback(() => {
     setCustomers([
@@ -73,8 +95,63 @@ export default function Customers() {
 
   const totalOutstanding = filtered.reduce((acc, c) => acc + Number(c.balance || 0), 0)
 
+  const handleOpenCreate = () => {
+    setStatusMsg(null)
+    const nextCode = `CUST-${String(customers.length + 1).padStart(3, '0')}`
+    setFormData({
+      code: nextCode,
+      name: '',
+      contactPerson: '',
+      phone: '',
+      email: '',
+      address: 'Main Road',
+      city: 'Hajipur',
+      state: 'Bihar',
+      pincode: '844101',
+      gstNumber: '',
+      balance: 0,
+      active: true,
+    })
+    setIsCreateOpen(true)
+  }
+
+  const handleCreateCustomer = async (e: FormEvent) => {
+    e.preventDefault()
+    setIsSubmitting(true)
+    setStatusMsg(null)
+
+    try {
+      await customerApi.create(formData)
+      setStatusMsg({ type: 'success', text: `Party "${formData.name}" saved to database successfully.` })
+      setIsCreateOpen(false)
+      await fetchCustomers()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setStatusMsg({ type: 'error', text: `Failed to save customer party: ${msg}` })
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
+      {statusMsg && (
+        <div
+          className={`flex items-center gap-2 p-3 rounded-md text-sm border ${
+            statusMsg.type === 'success'
+              ? 'bg-green-50 border-green-200 text-green-800'
+              : 'bg-red-50 border-red-200 text-red-800'
+          }`}
+        >
+          {statusMsg.type === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 text-green-600 flex-shrink-0" />
+          ) : (
+            <AlertCircle className="h-4 w-4 text-red-600 flex-shrink-0" />
+          )}
+          <span>{statusMsg.text}</span>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -98,7 +175,7 @@ export default function Customers() {
             <RefreshCw className={`h-4 w-4 mr-1 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
-          <Button size="sm">
+          <Button size="sm" onClick={handleOpenCreate}>
             <Plus className="h-4 w-4 mr-1" />
             Add Customer
           </Button>
@@ -201,6 +278,142 @@ export default function Customers() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Add Customer Modal */}
+      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Add Customer / Party</DialogTitle>
+            <DialogClose onClick={() => setIsCreateOpen(false)} />
+          </DialogHeader>
+          <form onSubmit={handleCreateCustomer} className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="cust-code">Party Code *</Label>
+                <Input
+                  id="cust-code"
+                  value={formData.code}
+                  onChange={(e) => setFormData({ ...formData, code: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="cust-name">Party / Customer Name *</Label>
+                <Input
+                  id="cust-name"
+                  placeholder="e.g. New Bihar Tents"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="cust-contact">Contact Person</Label>
+                <Input
+                  id="cust-contact"
+                  placeholder="Proprietor name"
+                  value={formData.contactPerson || ''}
+                  onChange={(e) => setFormData({ ...formData, contactPerson: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="cust-phone">Phone Number</Label>
+                <Input
+                  id="cust-phone"
+                  placeholder="10-digit mobile"
+                  value={formData.phone || ''}
+                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="cust-email">Email Address</Label>
+                <Input
+                  id="cust-email"
+                  type="email"
+                  placeholder="customer@domain.com"
+                  value={formData.email || ''}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="cust-gst">GSTIN (Optional)</Label>
+                <Input
+                  id="cust-gst"
+                  placeholder="15-character GSTIN"
+                  value={formData.gstNumber || ''}
+                  onChange={(e) => setFormData({ ...formData, gstNumber: e.target.value.toUpperCase() })}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="cust-city">City *</Label>
+                <Input
+                  id="cust-city"
+                  value={formData.city}
+                  onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="cust-state">State *</Label>
+                <Input
+                  id="cust-state"
+                  value={formData.state}
+                  onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="cust-pincode">Pincode *</Label>
+                <Input
+                  id="cust-pincode"
+                  value={formData.pincode}
+                  onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="cust-address">Billing Address *</Label>
+              <Input
+                id="cust-address"
+                placeholder="Market address or shop location"
+                value={formData.address}
+                onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="cust-balance">Opening Balance (₹)</Label>
+              <Input
+                id="cust-balance"
+                type="number"
+                value={formData.balance ?? 0}
+                onChange={(e) => setFormData({ ...formData, balance: Number(e.target.value) })}
+              />
+            </div>
+
+            <div className="flex justify-end gap-3 pt-4 border-t">
+              <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)} disabled={isSubmitting}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting ? 'Saving to Database...' : 'Save Customer'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

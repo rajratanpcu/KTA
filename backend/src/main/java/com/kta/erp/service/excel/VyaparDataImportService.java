@@ -102,22 +102,18 @@ public class VyaparDataImportService {
             response.setReconciliationNotes(notes);
 
             // Save Audit Log
-            ExcelImportAudit audit = ExcelImportAudit.builder()
-                    .fileName(data.getFileName())
-                    .fileSize(data.getFileSize())
-                    .importMode(importMode)
-                    .invoicesCount(invoicesCount)
-                    .lineItemsCount(lineItemsCount)
-                    .paymentsCount(paymentsCount)
-                    .partiesCount(partiesCount)
-                    .productsCount(productsCount)
-                    .transactionsCount(txnCount)
-                    .totalSalesAmount(totalSales)
-                    .totalReceiptsAmount(totalReceipts)
-                    .status("SUCCESS")
-                    .notes(String.join(" | ", notes))
-                    .importedBy(importedBy != null ? importedBy : "ADMIN")
-                    .build();
+            ExcelImportAudit audit = new ExcelImportAudit();
+            audit.setFileName(data.getFileName());
+            audit.setFileSize(data.getFileSize());
+            audit.setImportMode(importMode);
+            audit.setInvoicesCount(invoicesCount);
+            audit.setLineItemsCount(lineItemsCount);
+            audit.setPaymentsCount(paymentsCount);
+            audit.setPartiesCount(partiesCount);
+            audit.setItemsCount(productsCount);
+            audit.setStatus("SUCCESS");
+            audit.setSummaryNotes(String.join(" | ", notes));
+            audit.setImportedBy(importedBy != null ? importedBy : "ADMIN");
             excelImportAuditRepository.save(audit);
 
             return response;
@@ -131,14 +127,13 @@ public class VyaparDataImportService {
             response.setWarnings(warnings);
             response.setReconciliationNotes(notes);
 
-            ExcelImportAudit failedAudit = ExcelImportAudit.builder()
-                    .fileName(data.getFileName())
-                    .fileSize(data.getFileSize())
-                    .importMode(importMode)
-                    .status("FAILED")
-                    .errorMessage(ex.getMessage())
-                    .importedBy(importedBy != null ? importedBy : "ADMIN")
-                    .build();
+            ExcelImportAudit failedAudit = new ExcelImportAudit();
+            failedAudit.setFileName(data.getFileName());
+            failedAudit.setFileSize(data.getFileSize());
+            failedAudit.setImportMode(importMode);
+            failedAudit.setStatus("FAILED");
+            failedAudit.setSummaryNotes(ex.getMessage());
+            failedAudit.setImportedBy(importedBy != null ? importedBy : "ADMIN");
             excelImportAuditRepository.save(failedAudit);
 
             throw new RuntimeException("Import transaction aborted: " + ex.getMessage(), ex);
@@ -159,10 +154,12 @@ public class VyaparDataImportService {
             Godown g = new Godown();
             g.setCode("GDN-HAJIPUR");
             g.setName("Kushwaha Tent Agency - Central Godown");
-            g.setLocation("Hajipur, Vaishali, Bihar");
+            g.setAddress("Hajipur, Vaishali, Bihar");
+            g.setCity("Hajipur");
+            g.setState("Bihar");
+            g.setPincode("844101");
             g.setContactPerson("Raj Ratan");
-            g.setPhone("9876543210");
-            g.setCapacity(50000);
+            g.setContactPhone("9876543210");
             g.setActive(true);
             return godownRepository.save(g);
         });
@@ -227,7 +224,7 @@ public class VyaparDataImportService {
                 Category newCat = new Category();
                 newCat.setName(catName);
                 newCat.setDescription("Vyapar Import: " + catName);
-                newCat.setCode("CAT-" + System.currentTimeMillis() % 100000);
+                newCat.setActive(true);
                 return categoryRepository.save(newCat);
             });
 
@@ -236,8 +233,10 @@ public class VyaparDataImportService {
             Unit unit = unitRepository.findFirstByNameIgnoreCase(unitName).orElseGet(() -> {
                 Unit newUnit = new Unit();
                 newUnit.setName(unitName);
-                newUnit.setCode(unitName.toUpperCase().replaceAll("[^A-Z]", ""));
-                if (newUnit.getCode().isEmpty()) newUnit.setCode("PCS");
+                String abbr = unitName.toUpperCase().replaceAll("[^A-Z]", "");
+                if (abbr.isEmpty()) abbr = "PCS";
+                if (abbr.length() > 10) abbr = abbr.substring(0, 10);
+                newUnit.setAbbreviation(abbr);
                 return unitRepository.save(newUnit);
             });
 
@@ -250,6 +249,7 @@ public class VyaparDataImportService {
             Product prod = existingProd.orElseGet(Product::new);
             prod.setSku(item.getItemCode());
             prod.setName(item.getItemName());
+            prod.setDescription(VyaparExcelParserService.formatStructuredDescription(item.getItemName()));
             prod.setCategory(cat);
             prod.setUnit(unit);
             prod.setSellingPrice(item.getSalePrice() != null ? item.getSalePrice() : BigDecimal.ZERO);

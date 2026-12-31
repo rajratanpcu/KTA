@@ -134,7 +134,9 @@ export default function Inventory() {
             <Package className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">₹{totalStockValue.toLocaleString('en-IN')}</div>
+            <div className="text-xl sm:text-2xl font-bold truncate" title={`₹${totalStockValue.toLocaleString('en-IN')}`}>
+              ₹{totalStockValue.toLocaleString('en-IN')}
+            </div>
             <p className="text-xs text-muted-foreground mt-1">Across all godowns</p>
           </CardContent>
         </Card>
@@ -170,17 +172,17 @@ export default function Inventory() {
       <Card>
         <CardContent className="pt-6">
           <div className="flex flex-col md:flex-row gap-4">
-            <div className="flex-1 relative">
+            <div className="flex-1 min-w-[220px] relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Search by product name or SKU..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-10"
+                className="pl-10 w-full"
               />
             </div>
             {viewMode === 'balances' && (
-              <Select value={godownFilter} onChange={(e) => setGodownFilter(e.target.value)}>
+              <Select value={godownFilter} onChange={(e) => setGodownFilter(e.target.value)} className="md:w-56 shrink-0">
                 <option value="all">All Godowns</option>
                 {apiGodowns
                   ? apiGodowns.map((g) => (

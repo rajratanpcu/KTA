@@ -29,8 +29,17 @@ class HttpClient {
   }
 
   private buildUrl(path: string, params?: Record<string, string | number | boolean | undefined>): string {
-    const cleanPath = path.startsWith('/') ? path : `/${path}`;
-    const url = new URL(`${this.baseURL}${cleanPath}`);
+    let cleanPath = path.startsWith('/') ? path : `/${path}`;
+    const base = this.baseURL.replace(/\/+$/, '');
+
+    // Normalize and prevent duplicate /api if both base and cleanPath contain it
+    if (base.endsWith('/api') && cleanPath.startsWith('/api/')) {
+      cleanPath = cleanPath.slice(4);
+    } else if (base.endsWith('/api') && cleanPath === '/api') {
+      cleanPath = '';
+    }
+
+    const url = new URL(`${base}${cleanPath}`);
     if (params) {
       Object.entries(params).forEach(([key, val]) => {
         if (val !== undefined && val !== null) {

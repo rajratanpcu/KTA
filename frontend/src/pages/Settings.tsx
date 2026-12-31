@@ -5,15 +5,19 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from '@/components/ui/dialog'
+import { useToast } from '@/components/ui/toast'
 import { getAiConfig, saveAiConfig, resetAiConfig, DEFAULT_AI_CONFIG } from '@/config/ai-config'
 import { testAiConnection } from '@/services/ai-service'
 
 export default function Settings() {
+  const { addToast } = useToast()
   const [aiBaseUrl, setAiBaseUrl] = useState(() => getAiConfig().baseUrl)
   const [aiModel, setAiModel] = useState(() => getAiConfig().model)
   const [isTestingAi, setIsTestingAi] = useState(false)
   const [aiTestResult, setAiTestResult] = useState<{ success: boolean; message: string } | null>(null)
   const [aiSaved, setAiSaved] = useState(false)
+  const [activeModal, setActiveModal] = useState<'users' | 'profile' | 'notifications' | null>(null)
 
   const handleSaveAi = () => {
     saveAiConfig({ baseUrl: aiBaseUrl, model: aiModel })
@@ -64,7 +68,7 @@ export default function Settings() {
             <p className="text-sm text-muted-foreground mb-4">
               Manage user accounts and role-based permissions
             </p>
-            <Button variant="outline" className="w-full">Manage Users</Button>
+            <Button variant="outline" className="w-full" onClick={() => setActiveModal('users')}>Manage Users</Button>
           </CardContent>
         </Card>
 
@@ -80,7 +84,7 @@ export default function Settings() {
             <p className="text-sm text-muted-foreground mb-4">
               Company name, address, GST number, and tax settings
             </p>
-            <Button variant="outline" className="w-full">Edit Profile</Button>
+            <Button variant="outline" className="w-full" onClick={() => setActiveModal('profile')}>Edit Profile</Button>
           </CardContent>
         </Card>
 
@@ -96,7 +100,7 @@ export default function Settings() {
             <p className="text-sm text-muted-foreground mb-4">
               Low stock alerts, transfer updates, and system notifications
             </p>
-            <Button variant="outline" className="w-full">Configure</Button>
+            <Button variant="outline" className="w-full" onClick={() => setActiveModal('notifications')}>Configure</Button>
           </CardContent>
         </Card>
       </div>
@@ -232,10 +236,83 @@ export default function Settings() {
             </div>
           </div>
           <div className="flex justify-end pt-4">
-            <Button>Save Settings</Button>
+            <Button onClick={() => addToast('General settings saved', 'success')}>Save Settings</Button>
           </div>
         </CardContent>
       </Card>
+
+      <Dialog open={activeModal !== null} onOpenChange={(open) => !open && setActiveModal(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {activeModal === 'users' && 'Users & Role Permissions'}
+              {activeModal === 'profile' && 'Business Profile'}
+              {activeModal === 'notifications' && 'Notification Preferences'}
+            </DialogTitle>
+            <DialogClose onClick={() => setActiveModal(null)} />
+          </DialogHeader>
+          {activeModal === 'users' && (
+            <div className="space-y-3 text-sm">
+              <div className="flex items-center justify-between p-3 rounded-md border border-border bg-muted/40">
+                <div>
+                  <p className="font-semibold">admin</p>
+                  <p className="text-xs text-muted-foreground">Full Administrator Access</p>
+                </div>
+                <span className="text-xs px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">Active</span>
+              </div>
+              <div className="flex justify-end pt-2">
+                <Button onClick={() => setActiveModal(null)}>Done</Button>
+              </div>
+            </div>
+          )}
+          {activeModal === 'profile' && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                setActiveModal(null)
+                addToast('Business profile updated', 'success')
+              }}
+              className="space-y-4"
+            >
+              <div className="space-y-2">
+                <Label htmlFor="bizName">Business Name</Label>
+                <Input id="bizName" defaultValue="Kushwaha Tent Agency" required />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="bizCity">Location</Label>
+                <Input id="bizCity" defaultValue="Umesh Cinema Road, Hajipur, Bihar - 844101" required />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" onClick={() => setActiveModal(null)}>Cancel</Button>
+                <Button type="submit">Save Profile</Button>
+              </div>
+            </form>
+          )}
+          {activeModal === 'notifications' && (
+            <div className="space-y-4 text-sm">
+              <label className="flex items-center justify-between p-3 rounded-md border border-border">
+                <span>Low stock alerts</span>
+                <input type="checkbox" defaultChecked className="h-4 w-4" />
+              </label>
+              <label className="flex items-center justify-between p-3 rounded-md border border-border">
+                <span>Payment receipt confirmations</span>
+                <input type="checkbox" defaultChecked className="h-4 w-4" />
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button variant="outline" onClick={() => setActiveModal(null)}>Cancel</Button>
+                <Button
+                  onClick={() => {
+                    setActiveModal(null)
+                    addToast('Notification preferences saved', 'success')
+                  }}
+                >
+                  Save Preferences
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

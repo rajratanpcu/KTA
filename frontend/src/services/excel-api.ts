@@ -114,6 +114,43 @@ export interface InvoiceLineItem {
   lineTotal: number;
 }
 
+export interface CreateInvoiceInput {
+  invoiceNumber?: string;
+  invoiceDate?: string;
+  customerName: string;
+  customerId?: number;
+  totalAmount?: number;
+  paidAmount?: number;
+  balanceDue?: number;
+  paymentStatus?: string;
+  paymentMode?: string;
+  notes?: string;
+  items?: {
+    itemName: string;
+    productId?: number;
+    category?: string;
+    quantity?: number;
+    unit?: string;
+    unitPrice?: number;
+    discount?: number;
+    tax?: number;
+    lineTotal?: number;
+  }[];
+}
+
+export interface PaymentReceiptInput {
+  voucherNumber?: string;
+  voucherDate?: string;
+  voucherType?: string;
+  partyName: string;
+  customerId?: number;
+  supplierId?: number;
+  amount: number;
+  paymentMode?: string;
+  notes?: string;
+  invoiceNumber?: string;
+}
+
 export const excelService = {
   getDashboardSummary: async (): Promise<DashboardSummary> => {
     const res = await apiClient.get<DashboardSummary>('/api/dashboard/summary');
@@ -127,6 +164,16 @@ export const excelService = {
 
   getInvoiceItems: async (id: number): Promise<InvoiceLineItem[]> => {
     const res = await apiClient.get<InvoiceLineItem[]>(`/api/invoices/${id}/items`);
+    return res.data;
+  },
+
+  createInvoice: async (data: CreateInvoiceInput): Promise<SalesInvoice> => {
+    const res = await apiClient.post<SalesInvoice>('/api/invoices', data);
+    return res.data;
+  },
+
+  createPayment: async (data: PaymentReceiptInput): Promise<unknown> => {
+    const res = await apiClient.post<unknown>('/api/payments', data);
     return res.data;
   },
 

@@ -46,4 +46,21 @@ public class VyaparExcelParserServiceTest {
             assertTrue(totalSales.compareTo(new BigDecimal("15000000")) > 0, "Total sales should exceed 1.5 Crore");
         }
     }
+
+    @Test
+    @DisplayName("Should extract structured item, number, and unit from mixed item descriptions")
+    void testStructuredItemDescriptionParser() {
+        assertEquals(
+                "Item: jhumar | Count/Size: 3 | Unit/Variant: tala",
+                VyaparExcelParserService.formatStructuredDescription("3 tala jhumar")
+        );
+        assertEquals(
+                "Item: red and yellow cloth | Count/Size: 5 | Unit/Variant: fit",
+                VyaparExcelParserService.formatStructuredDescription("5fit red and yellow cloth")
+        );
+        assertEquals(
+                "Item: Jhalar | Size/Spec: 1 | Unit: ft",
+                VyaparExcelParserService.formatStructuredDescription("Jhalar 1ft")
+        );
+    }
 }

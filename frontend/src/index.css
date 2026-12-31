@@ -3,27 +3,92 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+  /* Day Mode (Clean Bright Daylight) */
+  :root,
+  [data-theme="day"] {
+    --background: 210 20% 98%;
+    --foreground: 222 47% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 222 47% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 221.2 83.2% 53.3%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 221 83% 53%;
     --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 210 30% 95%;
+    --muted-foreground: 215 16% 45%;
+    --accent: 214 32% 94%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 84% 60%;
     --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
+    --border: 214 32% 89%;
+    --input: 214 32% 89%;
+    --ring: 221 83% 53%;
+    --radius: 0.625rem;
+    --sidebar: 0 0% 100%;
+    --sidebar-foreground: 222 47% 11%;
+    --sidebar-muted: 215 16% 47%;
+    --sidebar-border: 214 32% 91%;
+    --sidebar-hover: 210 40% 96%;
+  }
+
+  /* Night Mode (Sleek High-Contrast Dark) */
+  [data-theme="night"] {
+    --background: 222 47% 7%;
+    --foreground: 210 40% 96%;
+    --card: 222 41% 11%;
+    --card-foreground: 210 40% 96%;
+    --popover: 222 41% 12%;
+    --popover-foreground: 210 40% 96%;
+    --primary: 217 91% 60%;
+    --primary-foreground: 222 47% 11%;
+    --secondary: 217 33% 17%;
+    --secondary-foreground: 210 40% 96%;
+    --muted: 217 33% 16%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 217 33% 19%;
+    --accent-foreground: 210 40% 96%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 217 33% 20%;
+    --input: 217 33% 22%;
+    --ring: 217 91% 60%;
+    --radius: 0.625rem;
+    --sidebar: 222 47% 9%;
+    --sidebar-foreground: 210 40% 96%;
+    --sidebar-muted: 215 20% 65%;
+    --sidebar-border: 217 33% 17%;
+    --sidebar-hover: 217 33% 16%;
+  }
+
+  /* Professional Mode (Executive Slate & Indigo Enterprise) */
+  [data-theme="professional"] {
+    --background: 220 20% 96%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 234 62% 46%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 18% 93%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 220 16% 93%;
+    --muted-foreground: 215 16% 42%;
+    --accent: 225 25% 92%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 78% 55%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 18% 87%;
+    --input: 220 18% 85%;
+    --ring: 234 62% 46%;
     --radius: 0.5rem;
+    --sidebar: 222 47% 11%;
+    --sidebar-foreground: 210 40% 96%;
+    --sidebar-muted: 215 20% 68%;
+    --sidebar-border: 217 33% 19%;
+    --sidebar-hover: 217 33% 17%;
   }
 }
 
@@ -31,7 +96,58 @@
   * {
     @apply border-border;
   }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
   body {
     @apply bg-background text-foreground;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow-x: hidden;
   }
+
+  /* Prevent layout shift when scrollbars appear */
+  main {
+    scrollbar-gutter: stable;
+  }
+}
+
+/* Ensure legacy hardcoded utility classes adapt cleanly in Night Mode */
+[data-theme="night"] .bg-white {
+  background-color: hsl(var(--card)) !important;
+}
+[data-theme="night"] .bg-gray-50,
+[data-theme="night"] .bg-slate-50 {
+  background-color: hsl(var(--muted)) !important;
+}
+[data-theme="night"] .bg-gray-100,
+[data-theme="night"] .bg-slate-100 {
+  background-color: hsl(var(--accent)) !important;
+}
+[data-theme="night"] .text-gray-900,
+[data-theme="night"] .text-gray-800,
+[data-theme="night"] .text-slate-900,
+[data-theme="night"] .text-slate-800 {
+  color: hsl(var(--foreground)) !important;
+}
+[data-theme="night"] .text-gray-700,
+[data-theme="night"] .text-gray-600,
+[data-theme="night"] .text-slate-700,
+[data-theme="night"] .text-slate-600 {
+  color: hsl(var(--muted-foreground)) !important;
+}
+[data-theme="night"] .border-gray-200,
+[data-theme="night"] .border-gray-100,
+[data-theme="night"] .border-slate-200 {
+  border-color: hsl(var(--border)) !important;
+}
+[data-theme="night"] input,
+[data-theme="night"] select,
+[data-theme="night"] textarea {
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+  border-color: hsl(var(--input));
 }

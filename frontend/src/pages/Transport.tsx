@@ -17,81 +17,53 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from '@
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 
-const demoShipments = [
-  {
-    id: '1',
-    shipmentNumber: 'SHP-2024-001',
-    transferNumber: 'TR-2024-008',
-    transporterName: 'Express Logistics Ltd',
-    vehicleNumber: 'MH-01-AB-1234',
-    driverName: 'Vijay Kumar',
-    driverPhone: '+91 98765 77771',
-    sourceGodown: 'Mumbai Central Warehouse',
-    destinationGodown: 'Delhi North Warehouse',
-    status: 'IN_TRANSIT' as const,
-    dispatchDate: '2024-10-18T14:20:00Z',
-    expectedDeliveryDate: '2024-10-20T18:00:00Z',
-    items: [
-      { productName: '1121 Basmati Rice', sku: 'RICE-BAS-1121', quantity: 200, unit: 'kg' },
-      { productName: 'Toor Dal 1kg', sku: 'DAL-TUR-1KG', quantity: 150, unit: 'kg' },
-    ],
-    totalWeight: '350 kg',
-    trackingNotes: 'Shipment crossed Maharashtra border at 10:30 AM',
-  },
-  {
-    id: '2',
-    shipmentNumber: 'SHP-2024-002',
-    transferNumber: 'TR-2024-009',
-    transporterName: 'Swift Freight Services',
-    vehicleNumber: 'DL-02-CD-5678',
-    driverName: 'Arjun Singh',
-    driverPhone: '+91 98765 77772',
-    sourceGodown: 'Delhi North Warehouse',
-    destinationGodown: 'Bangalore Tech Park',
-    status: 'DISPATCHED' as const,
-    dispatchDate: '2024-10-19T09:00:00Z',
-    expectedDeliveryDate: '2024-10-21T15:00:00Z',
-    items: [
-      { productName: 'Sunflower Oil 5L', sku: 'OIL-SUN-5L', quantity: 100, unit: 'litre' },
-      { productName: 'White Sugar 1kg', sku: 'SUGAR-WHT-1KG', quantity: 500, unit: 'kg' },
-    ],
-    totalWeight: '1000 kg',
-    trackingNotes: 'Left warehouse, on route to highway',
-  },
-  {
-    id: '3',
-    shipmentNumber: 'SHP-2024-003',
-    transferNumber: 'TR-2024-007',
-    transporterName: 'Express Logistics Ltd',
-    vehicleNumber: 'MH-01-AB-1234',
-    driverName: 'Vijay Kumar',
-    driverPhone: '+91 98765 77771',
-    sourceGodown: 'Mumbai Central Warehouse',
-    destinationGodown: 'Chennai Port Warehouse',
-    status: 'DELIVERED' as const,
-    dispatchDate: '2024-10-15T10:00:00Z',
-    expectedDeliveryDate: '2024-10-17T16:00:00Z',
-    actualDeliveryDate: '2024-10-17T15:30:00Z',
-    items: [
-      { productName: 'Premium Black Tea 250g', sku: 'TEA-BRK-250G', quantity: 200, unit: 'pack' },
-    ],
-    totalWeight: '50 kg',
-    trackingNotes: 'Delivered successfully, signed by warehouse manager',
-  },
-]
+interface ShipmentItem {
+  productName: string
+  sku: string
+  quantity: number
+  unit: string
+}
 
-const demoTransporters = [
-  { id: '1', name: 'Express Logistics Ltd', contactPerson: 'Vijay Kumar', phone: '+91 98765 77771', activeShipments: 5 },
-  { id: '2', name: 'Swift Freight Services', contactPerson: 'Arjun Singh', phone: '+91 98765 77772', activeShipments: 3 },
-]
+interface ShipmentRow {
+  id: string
+  shipmentNumber: string
+  transferNumber: string
+  transporterName: string
+  vehicleNumber: string
+  driverName: string
+  driverPhone: string
+  sourceGodown: string
+  destinationGodown: string
+  status: 'IN_TRANSIT' | 'DISPATCHED' | 'DELIVERED' | 'CANCELLED'
+  dispatchDate: string
+  expectedDeliveryDate: string
+  actualDeliveryDate?: string
+  items: ShipmentItem[]
+  totalWeight: string
+  trackingNotes: string
+}
+
+interface TransporterRow {
+  id: string
+  name: string
+  contactPerson: string
+  phone: string
+  activeShipments: number
+}
+
+const demoShipments: ShipmentRow[] = []
+
+const demoTransporters: TransporterRow[] = []
 
 export default function Transport() {
+  const [shipments, setShipments] = useState<ShipmentRow[]>(demoShipments)
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
-  const [selectedShipment, setSelectedShipment] = useState<typeof demoShipments[0] | null>(null)
+  const [selectedShipment, setSelectedShipment] = useState<ShipmentRow | null>(null)
   const [isEditOpen, setIsEditOpen] = useState(false)
+  const [isCreateOpen, setIsCreateOpen] = useState(false)
 
-  const filteredShipments = demoShipments.filter((shipment) => {
+  const filteredShipments = shipments.filter((shipment) => {
     const matchesSearch =
       shipment.shipmentNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
       shipment.vehicleNumber.toLowerCase().includes(searchTerm.toLowerCase())
@@ -110,12 +82,36 @@ export default function Transport() {
   }
 
   const getTotalStockInTransit = () => {
-    return demoShipments
+    return shipments
       .filter(s => s.status === 'IN_TRANSIT' || s.status === 'DISPATCHED')
       .reduce((total, s) => total + s.items.length, 0)
   }
 
-  const handleEditShipment = (shipment: typeof demoShipments[0]) => {
+  const handleCreateShipment = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const form = new FormData(e.currentTarget)
+    const newShipment: ShipmentRow = {
+      id: String(Date.now()),
+      shipmentNumber: `SHP-${new Date().getFullYear()}-${String(shipments.length + 1).padStart(3, '0')}`,
+      transferNumber: String(form.get('transferNumber') || 'TRF-NEW'),
+      transporterName: String(form.get('transporterName') || ''),
+      vehicleNumber: String(form.get('vehicleNumber') || ''),
+      driverName: String(form.get('driverName') || ''),
+      driverPhone: String(form.get('driverPhone') || ''),
+      sourceGodown: String(form.get('sourceGodown') || 'GDN-HAJIPUR'),
+      destinationGodown: String(form.get('destinationGodown') || ''),
+      status: 'DISPATCHED',
+      dispatchDate: new Date().toISOString(),
+      expectedDeliveryDate: new Date(Date.now() + 86400000).toISOString(),
+      items: [],
+      totalWeight: String(form.get('totalWeight') || '-'),
+      trackingNotes: String(form.get('trackingNotes') || ''),
+    }
+    setShipments((prev) => [newShipment, ...prev])
+    setIsCreateOpen(false)
+  }
+
+  const handleEditShipment = (shipment: ShipmentRow) => {
     setSelectedShipment(shipment)
     setIsEditOpen(true)
   }
@@ -128,7 +124,7 @@ export default function Transport() {
           <h1 className="text-3xl font-bold text-gray-900">Transport & Deliveries</h1>
           <p className="text-muted-foreground mt-1">Track shipments, stock in transit, and delivery status</p>
         </div>
-        <Button>
+        <Button onClick={() => setIsCreateOpen(true)}>
           <Plus className="h-4 w-4 mr-2" />
           Create Shipment
         </Button>
@@ -547,6 +543,56 @@ export default function Transport() {
               </div>
             </form>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Create Shipment Modal */}
+      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create Shipment</DialogTitle>
+            <DialogClose onClick={() => setIsCreateOpen(false)} />
+          </DialogHeader>
+          <form onSubmit={handleCreateShipment} className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="newTransporter">Transporter Name</Label>
+                <Input id="newTransporter" name="transporterName" placeholder="e.g. Hajipur Logistics" required />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="newVehicle">Vehicle Number</Label>
+                <Input id="newVehicle" name="vehicleNumber" placeholder="BR-31-AB-1234" required />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="newDriver">Driver Name</Label>
+                <Input id="newDriver" name="driverName" placeholder="Driver name" required />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="newPhone">Driver Phone</Label>
+                <Input id="newPhone" name="driverPhone" placeholder="9876543210" required />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="newSource">Source Godown</Label>
+                <Input id="newSource" name="sourceGodown" defaultValue="GDN-HAJIPUR" required />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="newDest">Destination</Label>
+                <Input id="newDest" name="destinationGodown" placeholder="Destination site" required />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="newNotes">Tracking Notes</Label>
+              <Textarea id="newNotes" name="trackingNotes" placeholder="Optional dispatch notes" rows={2} />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
+              <Button type="submit">Create Shipment</Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

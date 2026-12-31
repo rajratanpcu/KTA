@@ -17,7 +17,8 @@ import { Label } from '@/components/ui/label'
 import { LoadingSpinner } from '@/components/ui/loading'
 import { useToast } from '@/components/ui/toast'
 import { useGodowns, useCreateGodown, useUpdateGodown } from '@/hooks/use-core-queries'
-import { demoGodowns, demoStockBalances } from '@/data/demoData'
+import { useStockBalances } from '@/hooks/use-stock-queries'
+import { demoGodowns } from '@/data/demoData'
 import type { GodownRequest } from '@/services/core-api'
 
 interface GodownRow {
@@ -41,8 +42,19 @@ export default function Godowns() {
 
   const { addToast } = useToast()
   const { data: apiGodowns, isLoading } = useGodowns()
+  const { data: apiBalances } = useStockBalances()
   const createMutation = useCreateGodown()
   const updateMutation = useUpdateGodown()
+
+  const stockBalances = (apiBalances || []).map((b) => ({
+    godownId: String(b.godownId),
+    productName: b.productName,
+    sku: b.productSku,
+    availableQuantity: Number(b.availableQuantity ?? 0),
+    reservedQuantity: Number(b.reservedQuantity ?? 0),
+    inTransitQuantity: Number(b.inTransitQuantity ?? 0),
+    unit: b.unit || 'Pcs',
+  }))
 
   const godowns: GodownRow[] = apiGodowns
     ? apiGodowns.map((g) => ({
@@ -68,7 +80,7 @@ export default function Godowns() {
   )
 
   const getGodownStock = (godownId: string | number) => {
-    const stock = demoStockBalances.filter(b => b.godownId === String(godownId))
+    const stock = stockBalances.filter(b => b.godownId === String(godownId))
     const totalItems = stock.length
     const totalQuantity = stock.reduce((sum, b) => sum + b.availableQuantity, 0)
     const totalValue = stock.reduce((sum, b) => sum + (b.availableQuantity * 100), 0)
@@ -93,23 +105,18 @@ export default function Godowns() {
     }
 
     try {
-      if (apiGodowns) {
-        if (editingGodown) {
-          await updateMutation.mutateAsync({ id: Number(editingGodown.id), data })
-          addToast(`Godown "${data.name}" updated successfully`, 'success')
-        } else {
-          await createMutation.mutateAsync(data)
-          addToast(`Godown "${data.name}" created successfully`, 'success')
-        }
+      if (editingGodown) {
+        await updateMutation.mutateAsync({ id: Number(editingGodown.id), data })
+        addToast(`Godown "${data.name}" updated successfully`, 'success')
       } else {
-        addToast('Godown saved (demo mode — connect backend for persistence)', 'info')
+        await createMutation.mutateAsync(data)
+        addToast(`Godown "${data.name}" created successfully`, 'success')
       }
+      setIsCreateOpen(false)
+      setEditingGodown(null)
     } catch (err: unknown) {
       addToast(err instanceof Error ? err.message : 'Failed to save godown', 'error')
     }
-
-    setIsCreateOpen(false)
-    setEditingGodown(null)
   }
 
   if (isLoading) {
@@ -158,7 +165,7 @@ export default function Godowns() {
             <Package className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{demoStockBalances.length}</div>
+            <div className="text-2xl font-bold">{stockBalances.length}</div>
             <p className="text-xs text-muted-foreground mt-1">Across all locations</p>
           </CardContent>
         </Card>
@@ -170,7 +177,7 @@ export default function Godowns() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {demoStockBalances.reduce((sum, b) => sum + b.availableQuantity, 0).toLocaleString()}
+              {stockBalances.reduce((sum, b) => sum + b.availableQuantity, 0).toLocaleString('en-IN')}
             </div>
             <p className="text-xs text-muted-foreground mt-1">Units in stock</p>
           </CardContent>
@@ -182,8 +189,8 @@ export default function Godowns() {
             <TrendingUp className="h-4 w-4 text-blue-600" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">
-              ₹{(demoStockBalances.reduce((sum, b) => sum + (b.availableQuantity * 100), 0)).toLocaleString('en-IN')}
+            <div className="text-xl sm:text-2xl font-bold truncate">
+              ₹{(stockBalances.reduce((sum, b) => sum + (b.availableQuantity * 100), 0)).toLocaleString('en-IN')}
             </div>
             <p className="text-xs text-muted-foreground mt-1">Estimated inventory value</p>
           </CardContent>

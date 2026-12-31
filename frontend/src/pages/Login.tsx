@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { ThemeSwitcher } from '@/components/ui/theme-switcher'
 import apiClient from '@/lib/api-client'
 
 const USERNAME_KEY = 'kta_auth_username'
@@ -20,34 +21,39 @@ export default function Login() {
     setError('')
     setIsSubmitting(true)
 
-    // Demo mode: accept any credentials
-    if (username && password) {
-      sessionStorage.setItem(USERNAME_KEY, username)
-      sessionStorage.setItem(PASSWORD_KEY, password)
-      navigate('/dashboard', { replace: true })
-      return
-    }
-
     sessionStorage.setItem(USERNAME_KEY, username)
     sessionStorage.setItem(PASSWORD_KEY, password)
 
     try {
       await apiClient.get('/categories')
       navigate('/dashboard', { replace: true })
-    } catch {
+    } catch (err: unknown) {
       sessionStorage.removeItem(USERNAME_KEY)
       sessionStorage.removeItem(PASSWORD_KEY)
-      setError('Unable to sign in with those credentials.')
+      const errMessage = err instanceof Error ? err.message : String(err)
+      if (errMessage.includes('401') || errMessage.toLowerCase().includes('failed with status 401')) {
+        setError('Invalid username or password. Default admin: admin / AdminPassword123!')
+      } else {
+        setError(`Unable to connect to backend: ${errMessage}. Verify backend is running on port 8080 or check Render URL.`)
+      }
     } finally {
       setIsSubmitting(false)
     }
   }
 
   return (
-    <main className="min-h-screen bg-muted/30 flex items-center justify-center p-6">
-      <section className="w-full max-w-md rounded-lg border bg-background p-8 shadow-sm">
-        <h1 className="text-2xl font-semibold">KTA ERP</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Sign in to continue.</p>
+    <main className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-6 relative">
+      <div className="absolute top-6 right-6">
+        <ThemeSwitcher />
+      </div>
+      <section className="w-full max-w-md rounded-xl border border-border bg-card p-8 shadow-sm">
+        <div className="flex items-center justify-between">
+          <h1 className="text-2xl font-bold tracking-tight">KTA ERP</h1>
+          <span className="text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded bg-primary/15 text-primary">
+            Enterprise
+          </span>
+        </div>
+        <p className="mt-1.5 text-sm text-muted-foreground">Kushwaha Tent Agency • Sign in to continue.</p>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <div className="space-y-2">
             <Label htmlFor="username">Username</Label>

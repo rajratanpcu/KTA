@@ -106,14 +106,12 @@ export default function Products() {
   const confirmDelete = async () => {
     if (!deleteConfirm) return
     try {
-      if (apiProducts) {
-        await deleteMutation.mutateAsync(Number(deleteConfirm.id))
-      }
+      await deleteMutation.mutateAsync(Number(deleteConfirm.id))
       addToast(`Product "${deleteConfirm.name}" deleted successfully`, 'success')
+      setDeleteConfirm(null)
     } catch (err: unknown) {
       addToast(err instanceof Error ? err.message : 'Failed to delete product', 'error')
     }
-    setDeleteConfirm(null)
   }
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -136,23 +134,18 @@ export default function Products() {
     }
 
     try {
-      if (apiProducts) {
-        if (editingProduct) {
-          await updateMutation.mutateAsync({ id: Number(editingProduct.id), data })
-          addToast(`Product "${data.name}" updated successfully`, 'success')
-        } else {
-          await createMutation.mutateAsync(data)
-          addToast(`Product "${data.name}" created successfully`, 'success')
-        }
+      if (editingProduct) {
+        await updateMutation.mutateAsync({ id: Number(editingProduct.id), data })
+        addToast(`Product "${data.name}" updated successfully`, 'success')
       } else {
-        addToast('Product saved (demo mode — connect backend for persistence)', 'info')
+        await createMutation.mutateAsync(data)
+        addToast(`Product "${data.name}" created successfully`, 'success')
       }
+      setIsCreateOpen(false)
+      setEditingProduct(null)
     } catch (err: unknown) {
       addToast(err instanceof Error ? err.message : 'Failed to save product', 'error')
     }
-
-    setIsCreateOpen(false)
-    setEditingProduct(null)
   }
 
   if (isLoading) {
@@ -184,18 +177,19 @@ export default function Products() {
       <Card>
         <CardContent className="pt-6">
           <div className="flex flex-col md:flex-row gap-4">
-            <div className="flex-1 relative">
+            <div className="flex-1 min-w-[220px] relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Search by name, SKU, or barcode..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-10"
+                className="pl-10 w-full"
               />
             </div>
             <Select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
+              className="md:w-56 shrink-0"
             >
               {categories.map((cat) => (
                 <option key={cat} value={cat}>

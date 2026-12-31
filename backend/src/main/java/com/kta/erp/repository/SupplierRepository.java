@@ -17,4 +17,6 @@ public interface SupplierRepository extends JpaRepository<Supplier, Long> {
     List<Supplier> findByActiveTrue();
 
     boolean existsByCode(String code);
+
+    Optional<Supplier> findByName(String name);
 }

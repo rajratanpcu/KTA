@@ -292,7 +292,7 @@ public class VyaparExcelParserService {
             String invNo = getCellString(row.getCell(1));
             String itemName = getCellString(row.getCell(4));
 
-            if (isTotalOrSummaryRow(slNo, invNo, itemName)) {
+            if (isTotalOrSummaryRow(slNo, invNo)) {
                 skipped++;
                 continue;
             }
@@ -499,7 +499,7 @@ public class VyaparExcelParserService {
             String code = getCellString(row.getCell(1));
             String name = getCellString(row.getCell(2));
 
-            if (isTotalOrSummaryRow(slNo, code, name)) {
+            if (isTotalOrSummaryRow(slNo, code)) {
                 skipped++;
                 continue;
             }
@@ -799,5 +799,40 @@ public class VyaparExcelParserService {
             }
         } catch (Exception ignored) {}
         return null;
+    }
+
+    /**
+     * Extracts structured attributes (number/size, unit/variant, and base item name)
+     * from mixed Vyapar item descriptions such as "3 tala jhumar", "5fit red and yellow cloth",
+     * or "Jhalar 1ft".
+     */
+    public static String formatStructuredDescription(String rawName) {
+        if (rawName == null || rawName.isBlank()) {
+            return "";
+        }
+        String trimmed = rawName.trim().replaceAll("\\s+", " ");
+        // Match leading number + unit/variant + base item, e.g. "3 tala jhumar" or "5fit red and yellow cloth"
+        java.util.regex.Matcher leading = java.util.regex.Pattern
+                .compile("^(\\d+(?:\\.\\d+)?)\\s*([A-Za-z]+)\\s+(.+)$")
+                .matcher(trimmed);
+        if (leading.matches()) {
+            String num = leading.group(1);
+            String unitOrVariant = leading.group(2);
+            String baseItem = leading.group(3).trim();
+            return String.format("Item: %s | Count/Size: %s | Unit/Variant: %s", baseItem, num, unitOrVariant);
+        }
+
+        // Match trailing number + unit, e.g. "Jhalar 1ft" or "Led light 150W"
+        java.util.regex.Matcher trailing = java.util.regex.Pattern
+                .compile("^(.+?)\\s+(\\d+(?:\\.\\d+)?)\\s*([A-Za-z]+)$")
+                .matcher(trimmed);
+        if (trailing.matches()) {
+            String baseItem = trailing.group(1).trim();
+            String num = trailing.group(2);
+            String unitOrVariant = trailing.group(3);
+            return String.format("Item: %s | Size/Spec: %s | Unit: %s", baseItem, num, unitOrVariant);
+        }
+
+        return "Item: " + trimmed;
     }
 }

@@ -1,5 +1,6 @@
 package com.kta.erp.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Data;
 import java.math.BigDecimal;
@@ -26,6 +27,7 @@ public class SalesInvoice {
     @Column(name = "customer_name", nullable = false)
     private String customerName;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "customer_id")
     private Customer customer;

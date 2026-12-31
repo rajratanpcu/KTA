@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, FormEvent } from 'react'
 import {
   ShoppingBag,
   IndianRupee,
@@ -6,11 +6,14 @@ import {
   FileSpreadsheet,
   RefreshCw,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Plus
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from '@/components/ui/dialog'
 import {
   Table,
   TableBody,
@@ -19,7 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { excelService, SalesInvoice } from '@/services/excel-api'
+import { excelService, SalesInvoice, CreateInvoiceInput } from '@/services/excel-api'
 import { Link } from 'react-router-dom'
 
 export default function Sales() {
@@ -27,6 +30,19 @@ export default function Sales() {
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
+  const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+
+  const [formData, setFormData] = useState<CreateInvoiceInput>({
+    invoiceNumber: '',
+    invoiceDate: new Date().toISOString().split('T')[0],
+    customerName: '',
+    totalAmount: 0,
+    paidAmount: 0,
+    paymentMode: 'Cash',
+    notes: '',
+  })
 
   const setFallbackInvoices = useCallback(() => {
     setInvoices([
@@ -78,8 +94,61 @@ export default function Sales() {
   const totalPaid = filteredInvoices.reduce((acc, curr) => acc + Number(curr.paidAmount), 0)
   const totalBalance = filteredInvoices.reduce((acc, curr) => acc + Number(curr.balanceDue), 0)
 
+  const handleOpenCreate = () => {
+    setStatusMsg(null)
+    const nextInv = `INV-${String(invoices.length + 1).padStart(4, '0')}`
+    setFormData({
+      invoiceNumber: nextInv,
+      invoiceDate: new Date().toISOString().split('T')[0],
+      customerName: '',
+      totalAmount: 0,
+      paidAmount: 0,
+      paymentMode: 'Cash',
+      notes: '',
+    })
+    setIsCreateOpen(true)
+  }
+
+  const handleCreateInvoice = async (e: FormEvent) => {
+    e.preventDefault()
+    setIsSubmitting(true)
+    setStatusMsg(null)
+
+    try {
+      const created = await excelService.createInvoice(formData)
+      setStatusMsg({
+        type: 'success',
+        text: `Invoice #${created.invoiceNumber} for "${created.customerName}" persisted to database successfully.`,
+      })
+      setIsCreateOpen(false)
+      await fetchInvoices()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setStatusMsg({ type: 'error', text: `Failed to persist invoice: ${msg}` })
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
+      {statusMsg && (
+        <div
+          className={`flex items-center gap-2 p-3 rounded-md text-sm border ${
+            statusMsg.type === 'success'
+              ? 'bg-green-50 border-green-200 text-green-800'
+              : 'bg-red-50 border-red-200 text-red-800'
+          }`}
+        >
+          {statusMsg.type === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 text-green-600 flex-shrink-0" />
+          ) : (
+            <AlertCircle className="h-4 w-4 text-red-600 flex-shrink-0" />
+          )}
+          <span>{statusMsg.text}</span>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -91,7 +160,7 @@ export default function Sales() {
             Browse and manage Vyapar sales invoices for Kushwaha Tent Agency
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Link
             to="/import-excel"
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md bg-green-600 text-white hover:bg-green-700 transition"
@@ -102,6 +171,10 @@ export default function Sales() {
           <Button onClick={() => fetchInvoices()} variant="outline" size="sm">
             <RefreshCw className={`h-4 w-4 mr-1 ${loading ? 'animate-spin' : ''}`} />
             Refresh
+          </Button>
+          <Button size="sm" onClick={handleOpenCreate}>
+            <Plus className="h-4 w-4 mr-1" />
+            Create Invoice
           </Button>
         </div>
       </div>
@@ -235,6 +308,121 @@ export default function Sales() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Create Invoice Dialog */}
+      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Create Sales & Tax Invoice</DialogTitle>
+            <DialogClose onClick={() => setIsCreateOpen(false)} />
+          </DialogHeader>
+          <form onSubmit={handleCreateInvoice} className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="inv-num">Invoice Number</Label>
+                <Input
+                  id="inv-num"
+                  placeholder="Auto-generated if blank"
+                  value={formData.invoiceNumber || ''}
+                  onChange={(e) => setFormData({ ...formData, invoiceNumber: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="inv-date">Invoice Date *</Label>
+                <Input
+                  id="inv-date"
+                  type="date"
+                  value={formData.invoiceDate}
+                  onChange={(e) => setFormData({ ...formData, invoiceDate: e.target.value })}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="inv-cust">Customer / Party Name *</Label>
+              <Input
+                id="inv-cust"
+                placeholder="e.g. Rajiv tent house"
+                value={formData.customerName}
+                onChange={(e) => setFormData({ ...formData, customerName: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="inv-total">Total Invoice Amount (₹) *</Label>
+                <Input
+                  id="inv-total"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={formData.totalAmount ?? 0}
+                  onChange={(e) => setFormData({ ...formData, totalAmount: Number(e.target.value) })}
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="inv-paid">Paid Amount (₹)</Label>
+                <Input
+                  id="inv-paid"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={formData.paidAmount ?? 0}
+                  onChange={(e) => setFormData({ ...formData, paidAmount: Number(e.target.value) })}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="inv-mode">Payment Mode</Label>
+                <select
+                  id="inv-mode"
+                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  value={formData.paymentMode}
+                  onChange={(e) => setFormData({ ...formData, paymentMode: e.target.value })}
+                >
+                  <option value="Cash">Cash</option>
+                  <option value="Bank Transfer">Bank Transfer / NEFT</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Cheque">Cheque</option>
+                  <option value="Credit">Credit / Unpaid</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label>Balance Due (Computed)</Label>
+                <div className="h-9 px-3 py-1.5 rounded-md border bg-muted/40 text-sm font-semibold text-amber-700">
+                  ₹{Math.max(0, (formData.totalAmount || 0) - (formData.paidAmount || 0)).toLocaleString('en-IN', {
+                    minimumFractionDigits: 2,
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="inv-notes">Notes / Items Description</Label>
+              <Input
+                id="inv-notes"
+                placeholder="Waterproof Shamiana 60x90, Halogen lights, etc."
+                value={formData.notes || ''}
+                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+              />
+            </div>
+
+            <div className="flex justify-end gap-3 pt-4 border-t">
+              <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)} disabled={isSubmitting}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting ? 'Saving to Database...' : 'Save & Persist Invoice'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

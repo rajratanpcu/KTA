@@ -9,7 +9,7 @@ import {
   Clock,
   FileSpreadsheet,
   RefreshCw,
-  Users
+  Users,
 } from 'lucide-react'
 import {
   LineChart,
@@ -22,11 +22,21 @@ import {
   PieChart,
   Pie,
   Cell,
+  Legend,
 } from 'recharts'
 import { excelService, DashboardSummary } from '@/services/excel-api'
 import { Link } from 'react-router-dom'
 
-const defaultCategoryColors = ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ec4899', '#6b7280']
+const CATEGORY_COLORS = ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ec4899', '#64748b']
+
+const FALLBACK_MONTHLY_SALES = [
+  { month: 'Apr', sales: 0, collections: 0 },
+  { month: 'May', sales: 0, collections: 0 },
+  { month: 'Jun', sales: 0, collections: 0 },
+  { month: 'Jul', sales: 0, collections: 0 },
+  { month: 'Aug', sales: 0, collections: 0 },
+  { month: 'Sep', sales: 0, collections: 0 },
+]
 
 export default function Dashboard() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null)
@@ -44,46 +54,20 @@ export default function Dashboard() {
       setSummary(data)
       setIsLive(true)
     } catch (err) {
-      console.warn('Backend dashboard API unavailable, falling back to reconciled local Vyapar metrics', err)
-      // High-fidelity fallback mirroring Kushwaha Tent Agency Vyapar workbook exactly
+      console.warn('Backend dashboard API unavailable, using local fallback metrics', err)
       setSummary({
-        totalSales: 15303831.01,
-        totalCollections: 10601865.00,
-        totalReceivables: 4701966.01,
-        totalInvoices: 178,
-        totalCustomers: 37,
+        totalSales: 0,
+        totalCollections: 0,
+        totalReceivables: 0,
+        totalInvoices: 0,
+        totalCustomers: 0,
         totalSuppliers: 0,
-        totalProducts: 107,
-        totalGodowns: 6,
-        monthlySales: [
-          { month: 'Apr 24', sales: 980000, collections: 750000 },
-          { month: 'May 24', sales: 1240000, collections: 920000 },
-          { month: 'Jun 24', sales: 1680000, collections: 1150000 },
-          { month: 'Jul 24', sales: 2100000, collections: 1480000 },
-          { month: 'Aug 24', sales: 2450000, collections: 1720000 },
-          { month: 'Sep 24', sales: 2980000, collections: 2100000 },
-          { month: 'Oct 24', sales: 3873831.01, collections: 2481865.00 },
-        ],
-        categoryBreakdown: [
-          { category: 'Tent & Shamiana Materials', amount: 6850000, percentage: 44.8 },
-          { category: 'Sound & Lighting Gear', amount: 3450000, percentage: 22.5 },
-          { category: 'Coolers & Electricals', amount: 2800000, percentage: 18.3 },
-          { category: 'Chairs & Furniture', amount: 2203831.01, percentage: 14.4 },
-        ],
-        topCustomers: [
-          { name: 'M/S Maa Sharda Tent House', amount: 485000, invoiceCount: 8 },
-          { name: 'Shiv Shakti Decorators', amount: 395000, invoiceCount: 6 },
-          { name: 'Bajrang Tent & Light House', amount: 340000, invoiceCount: 5 },
-          { name: 'Gupta Event Planners', amount: 280000, invoiceCount: 4 },
-          { name: 'Radhe Radhe Shamiana Bhandar', amount: 225000, invoiceCount: 3 },
-        ],
-        recentInvoices: [
-          { invoiceNo: 'INV-178', date: '2024-10-18', customer: 'M/S Maa Sharda Tent House', amount: 145000, status: 'Unpaid' },
-          { invoiceNo: 'INV-177', date: '2024-10-17', customer: 'Shiv Shakti Decorators', amount: 88500, status: 'Paid' },
-          { invoiceNo: 'INV-176', date: '2024-10-16', customer: 'Bajrang Tent House', amount: 210000, status: 'Partially Paid' },
-          { invoiceNo: 'INV-175', date: '2024-10-15', customer: 'Gupta Event Planners', amount: 95000, status: 'Paid' },
-          { invoiceNo: 'INV-174', date: '2024-10-14', customer: 'Patna Events & Sound', amount: 64000, status: 'Unpaid' },
-        ],
+        totalProducts: 0,
+        totalGodowns: 0,
+        monthlySales: FALLBACK_MONTHLY_SALES,
+        categoryBreakdown: [],
+        topCustomers: [],
+        recentInvoices: [],
       })
       setIsLive(false)
     } finally {
@@ -91,10 +75,20 @@ export default function Dashboard() {
     }
   }
 
+  const totalSales = summary?.totalSales ?? 0
+  const totalCollections = summary?.totalCollections ?? 0
+  const totalReceivables = summary?.totalReceivables ?? 0
+  const realizationRate = totalSales > 0 ? ((totalCollections / totalSales) * 100).toFixed(1) : '0.0'
+
+  const monthlyChartData =
+    summary?.monthlySales && summary.monthlySales.length > 0
+      ? summary.monthlySales
+      : FALLBACK_MONTHLY_SALES
+
   const categoryChartData = (summary?.categoryBreakdown || []).map((cat, idx) => ({
     name: cat.category,
-    value: cat.percentage,
-    color: defaultCategoryColors[idx % defaultCategoryColors.length],
+    value: Number(cat.percentage || 0),
+    color: CATEGORY_COLORS[idx % CATEGORY_COLORS.length],
   }))
 
   return (
@@ -102,32 +96,39 @@ export default function Dashboard() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">Dashboard</h1>
-          <p className="text-muted-foreground mt-1 flex items-center gap-2">
-            <span>Kushwaha Tent Agency (Hajipur, Bihar) Operations Overview</span>
-            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${isLive ? 'bg-green-100 text-green-800' : 'bg-blue-100 text-blue-800'}`}>
-              {isLive ? '● Live Database' : 'Vyapar Source Mode'}
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Operations Dashboard</h1>
+          <p className="text-sm text-muted-foreground mt-1 flex flex-wrap items-center gap-2">
+            <span>Kushwaha Tent Agency • Hajipur, Bihar</span>
+            <span
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                isLive
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+              }`}
+            >
+              {isLive ? '● Live Database' : '● Offline Mode'}
             </span>
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <Link
             to="/import-excel"
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md bg-green-600 text-white hover:bg-green-700 transition"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
           >
             <FileSpreadsheet className="h-4 w-4" />
-            Import Vyapar Excel
+            Import Excel
           </Link>
           <button
+            type="button"
             onClick={fetchDashboard}
             disabled={loading}
-            className="p-2 border rounded-md hover:bg-gray-100 transition"
+            className="p-2 border border-border bg-card rounded-md hover:bg-accent transition-colors disabled:opacity-50"
             title="Refresh Metrics"
           >
-            <RefreshCw className={`h-4 w-4 text-gray-600 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-4 w-4 text-muted-foreground ${loading ? 'animate-spin' : ''}`} />
           </button>
-          <Select defaultValue="all">
-            <option value="all">All Central Warehouses</option>
+          <Select defaultValue="all" className="w-44">
+            <option value="all">All Warehouses</option>
             <option value="gdn-hajipur">GDN-HAJIPUR (Central)</option>
             <option value="gdn-patna">GDN-PATNA</option>
           </Select>
@@ -135,21 +136,21 @@ export default function Dashboard() {
       </div>
 
       {/* Key Metrics */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
               Total Billed Sales
             </CardTitle>
-            <IndianRupee className="h-4 w-4 text-muted-foreground" />
+            <IndianRupee className="h-4 w-4 text-primary" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-gray-900">
-              ₹{(summary?.totalSales ?? 15303831.01).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            <div className="text-2xl font-bold text-foreground">
+              ₹{totalSales.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
             </div>
-            <p className="text-xs text-green-600 flex items-center gap-1 mt-1">
+            <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1 mt-1">
               <TrendingUp className="h-3 w-3" />
-              {summary?.totalInvoices ?? 178} Vyapar Sales Invoices
+              {summary?.totalInvoices ?? 0} recorded sales invoices
             </p>
           </CardContent>
         </Card>
@@ -157,16 +158,16 @@ export default function Dashboard() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
-              Collections (Payment In)
+              Collections Received
             </CardTitle>
-            <IndianRupee className="h-4 w-4 text-green-600" />
+            <IndianRupee className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-green-700">
-              ₹{(summary?.totalCollections ?? 10601865.00).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+              ₹{totalCollections.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              69.3% realization rate
+              {realizationRate}% realization rate
             </p>
           </CardContent>
         </Card>
@@ -179,11 +180,11 @@ export default function Dashboard() {
             <AlertTriangle className="h-4 w-4 text-amber-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-amber-700">
-              ₹{(summary?.totalReceivables ?? 4701966.01).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            <div className="text-2xl font-bold text-amber-600 dark:text-amber-400">
+              ₹{totalReceivables.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
             </div>
-            <p className="text-xs text-amber-600 flex items-center gap-1 mt-1">
-              Balance due from {summary?.totalCustomers ?? 37} parties
+            <p className="text-xs text-muted-foreground mt-1">
+              Across {summary?.totalCustomers ?? 0} customer accounts
             </p>
           </CardContent>
         </Card>
@@ -191,16 +192,16 @@ export default function Dashboard() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
-              Master Catalog Items
+              Catalog Products
             </CardTitle>
             <Package className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-gray-900">
-              {summary?.totalProducts ?? 107}
+            <div className="text-2xl font-bold text-foreground">
+              {summary?.totalProducts ?? 0}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              Tent, shamiana & electrical goods
+              Across {summary?.totalGodowns ?? 0} active godowns
             </p>
           </CardContent>
         </Card>
@@ -211,47 +212,100 @@ export default function Dashboard() {
         {/* Sales vs Collections */}
         <Card>
           <CardHeader>
-            <CardTitle>Sales vs Collections Trend</CardTitle>
+            <CardTitle className="text-base font-semibold">Sales vs Collections Trend</CardTitle>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
-              <LineChart data={summary?.monthlySales || []}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="month" />
-                <YAxis />
-                <Tooltip formatter={(value: number) => `₹${value.toLocaleString('en-IN')}`} />
-                <Line type="monotone" dataKey="sales" stroke="#3b82f6" strokeWidth={2} name="Sales Billed" />
-                <Line type="monotone" dataKey="collections" stroke="#10b981" strokeWidth={2} name="Collections Received" />
-              </LineChart>
-            </ResponsiveContainer>
+            <div className="h-[300px] w-full">
+              <ResponsiveContainer width="100%" height={300} minWidth={0}>
+                <LineChart data={monthlyChartData} margin={{ top: 8, right: 16, left: 4, bottom: 4 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                  <XAxis
+                    dataKey="month"
+                    tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12 }}
+                    axisLine={{ stroke: 'hsl(var(--border))' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12 }}
+                    axisLine={{ stroke: 'hsl(var(--border))' }}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: 'hsl(var(--card))',
+                      borderColor: 'hsl(var(--border))',
+                      color: 'hsl(var(--foreground))',
+                      borderRadius: '8px',
+                    }}
+                    formatter={(value: number) => `₹${Number(value).toLocaleString('en-IN')}`}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <Line
+                    type="monotone"
+                    dataKey="sales"
+                    stroke="#3b82f6"
+                    strokeWidth={2.5}
+                    dot={{ r: 3 }}
+                    isAnimationActive={false}
+                    name="Sales Billed"
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="collections"
+                    stroke="#10b981"
+                    strokeWidth={2.5}
+                    dot={{ r: 3 }}
+                    isAnimationActive={false}
+                    name="Collections Received"
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
           </CardContent>
         </Card>
 
         {/* Revenue by Category */}
         <Card>
           <CardHeader>
-            <CardTitle>Revenue by Category</CardTitle>
+            <CardTitle className="text-base font-semibold">Revenue by Category</CardTitle>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
-              <PieChart>
-                <Pie
-                  data={categoryChartData}
-                  cx="50%"
-                  cy="50%"
-                  labelLine={false}
-                  label={({ name, value }) => `${name} (${value}%)`}
-                  outerRadius={85}
-                  fill="#8884d8"
-                  dataKey="value"
-                >
-                  {categoryChartData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
+            <div className="h-[300px] w-full flex items-center justify-center">
+              {categoryChartData.length > 0 ? (
+                <ResponsiveContainer width="100%" height={300} minWidth={0}>
+                  <PieChart>
+                    <Pie
+                      data={categoryChartData}
+                      cx="50%"
+                      cy="46%"
+                      innerRadius={56}
+                      outerRadius={92}
+                      paddingAngle={3}
+                      dataKey="value"
+                      isAnimationActive={false}
+                    >
+                      {categoryChartData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: 'hsl(var(--card))',
+                        borderColor: 'hsl(var(--border))',
+                        color: 'hsl(var(--foreground))',
+                        borderRadius: '8px',
+                      }}
+                      formatter={(value: number) => `${value}%`}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  </PieChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="text-center text-sm text-muted-foreground px-4">
+                  No category sales breakdown yet. Create sales invoices or import an Excel workbook to populate this chart.
+                </div>
+              )}
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -261,67 +315,89 @@ export default function Dashboard() {
         {/* Top Parties by Outstanding */}
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Users className="h-5 w-5 text-primary" />
+            <CardTitle className="flex items-center gap-2 text-base font-semibold">
+              <Users className="h-4 w-4 text-primary" />
               Top Parties (Ledger Outstanding)
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-3">
-              {(summary?.topCustomers || []).map((party, idx) => (
-                <div key={idx} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg border">
-                  <div>
-                    <p className="font-semibold text-sm text-gray-900">{party.name}</p>
-                    <p className="text-xs text-muted-foreground">{party.invoiceCount} invoices recorded</p>
+            {summary?.topCustomers && summary.topCustomers.length > 0 ? (
+              <div className="space-y-3">
+                {summary.topCustomers.map((party, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between p-3 bg-muted/50 rounded-lg border border-border"
+                  >
+                    <div>
+                      <p className="font-semibold text-sm text-foreground">{party.name}</p>
+                      <p className="text-xs text-muted-foreground">{party.invoiceCount} invoices recorded</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-sm font-bold text-foreground">
+                        ₹{party.amount.toLocaleString('en-IN')}
+                      </p>
+                      <span className="text-xs text-amber-600 dark:text-amber-400 bg-amber-500/15 px-2 py-0.5 rounded">
+                        Balance Due
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-right">
-                    <p className="text-sm font-bold text-gray-900">
-                      ₹{party.amount.toLocaleString('en-IN')}
-                    </p>
-                    <span className="text-xs text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
-                      Balance Due
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground py-6 text-center">
+                No outstanding customer balances recorded yet.
+              </p>
+            )}
           </CardContent>
         </Card>
 
         {/* Recent Invoices */}
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Clock className="h-5 w-5 text-gray-600" />
+            <CardTitle className="flex items-center gap-2 text-base font-semibold">
+              <Clock className="h-4 w-4 text-muted-foreground" />
               Recent Sales Invoices
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-3">
-              {(summary?.recentInvoices || []).map((inv, idx) => (
-                <div key={idx} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg border">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-primary">{inv.invoiceNo}</span>
-                      <span className="text-xs text-muted-foreground">{inv.date}</span>
+            {summary?.recentInvoices && summary.recentInvoices.length > 0 ? (
+              <div className="space-y-3">
+                {summary.recentInvoices.map((inv, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between p-3 bg-muted/50 rounded-lg border border-border"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-primary">{inv.invoiceNo}</span>
+                        <span className="text-xs text-muted-foreground">{inv.date}</span>
+                      </div>
+                      <p className="text-sm font-medium text-foreground mt-0.5">{inv.customer}</p>
                     </div>
-                    <p className="text-sm font-medium text-gray-800 mt-0.5">{inv.customer}</p>
+                    <div className="text-right">
+                      <p className="text-sm font-bold text-foreground">
+                        ₹{inv.amount.toLocaleString('en-IN')}
+                      </p>
+                      <span
+                        className={`text-xs px-2 py-0.5 rounded font-medium ${
+                          inv.status === 'Paid'
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            : inv.status === 'Partially Paid'
+                            ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                            : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        {inv.status}
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-right">
-                    <p className="text-sm font-bold text-gray-900">
-                      ₹{inv.amount.toLocaleString('en-IN')}
-                    </p>
-                    <span className={`text-xs px-2 py-0.5 rounded font-medium ${
-                      inv.status === 'Paid' ? 'bg-green-100 text-green-800' :
-                      inv.status === 'Partially Paid' ? 'bg-blue-100 text-blue-800' :
-                      'bg-amber-100 text-amber-800'
-                    }`}>
-                      {inv.status}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground py-6 text-center">
+                No sales invoices recorded yet.
+              </p>
+            )}
           </CardContent>
         </Card>
       </div>

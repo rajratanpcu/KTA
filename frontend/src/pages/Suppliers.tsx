@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, FormEvent } from 'react'
 import {
   Building2,
   Search,
@@ -6,11 +6,15 @@ import {
   MapPin,
   IndianRupee,
   FileSpreadsheet,
-  RefreshCw
+  RefreshCw,
+  AlertCircle,
+  CheckCircle2
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from '@/components/ui/dialog'
 import {
   Table,
   TableBody,
@@ -19,13 +23,31 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { supplierApi, SupplierResponse } from '@/services/parties-api'
+import { supplierApi, SupplierResponse, SupplierRequest } from '@/services/parties-api'
 import { Link } from 'react-router-dom'
 
 export default function Suppliers() {
   const [suppliers, setSuppliers] = useState<SupplierResponse[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
+  const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+
+  const [formData, setFormData] = useState<SupplierRequest>({
+    code: '',
+    name: '',
+    contactPerson: '',
+    phone: '',
+    email: '',
+    address: '',
+    city: 'Patna',
+    state: 'Bihar',
+    pincode: '800001',
+    gstNumber: '',
+    balance: 0,
+    active: true,
+  })
 
   const setFallbackSuppliers = useCallback(() => {
     setSuppliers([
@@ -68,8 +90,63 @@ export default function Suppliers() {
 
   const totalPayable = filtered.reduce((acc, s) => acc + Number(s.balance || 0), 0)
 
+  const handleOpenCreate = () => {
+    setStatusMsg(null)
+    const nextCode = `SUP-${String(suppliers.length + 1).padStart(3, '0')}`
+    setFormData({
+      code: nextCode,
+      name: '',
+      contactPerson: '',
+      phone: '',
+      email: '',
+      address: 'Industrial Area',
+      city: 'Patna',
+      state: 'Bihar',
+      pincode: '800001',
+      gstNumber: '',
+      balance: 0,
+      active: true,
+    })
+    setIsCreateOpen(true)
+  }
+
+  const handleCreateSupplier = async (e: FormEvent) => {
+    e.preventDefault()
+    setIsSubmitting(true)
+    setStatusMsg(null)
+
+    try {
+      await supplierApi.create(formData)
+      setStatusMsg({ type: 'success', text: `Vendor "${formData.name}" saved to database successfully.` })
+      setIsCreateOpen(false)
+      await fetchSuppliers()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setStatusMsg({ type: 'error', text: `Failed to save vendor: ${msg}` })
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
+      {statusMsg && (
+        <div
+          className={`flex items-center gap-2 p-3 rounded-md text-sm border ${
+            statusMsg.type === 'success'
+              ? 'bg-green-50 border-green-200 text-green-800'
+              : 'bg-red-50 border-red-200 text-red-800'
+          }`}
+        >
+          {statusMsg.type === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 text-green-600 flex-shrink-0" />
+          ) : (
+            <AlertCircle className="h-4 w-4 text-red-600 flex-shrink-0" />
+          )}
+          <span>{statusMsg.text}</span>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -93,7 +170,7 @@ export default function Suppliers() {
             <RefreshCw className={`h-4 w-4 mr-1 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
-          <Button size="sm">
+          <Button size="sm" onClick={handleOpenCreate}>
             <Plus className="h-4 w-4 mr-1" />
             Add Supplier
           </Button>
@@ -196,6 +273,142 @@ export default function Suppliers() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Add Supplier Modal */}
+      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Add Supplier / Vendor</DialogTitle>
+            <DialogClose onClick={() => setIsCreateOpen(false)} />
+          </DialogHeader>
+          <form onSubmit={handleCreateSupplier} className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="sup-code">Vendor Code *</Label>
+                <Input
+                  id="sup-code"
+                  value={formData.code}
+                  onChange={(e) => setFormData({ ...formData, code: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="sup-name">Vendor / Mill Name *</Label>
+                <Input
+                  id="sup-name"
+                  placeholder="e.g. Surat Textile Mills"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="sup-contact">Contact Person</Label>
+                <Input
+                  id="sup-contact"
+                  placeholder="Sales executive or owner"
+                  value={formData.contactPerson || ''}
+                  onChange={(e) => setFormData({ ...formData, contactPerson: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="sup-phone">Phone Number</Label>
+                <Input
+                  id="sup-phone"
+                  placeholder="10-digit mobile"
+                  value={formData.phone || ''}
+                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="sup-email">Email Address</Label>
+                <Input
+                  id="sup-email"
+                  type="email"
+                  placeholder="vendor@domain.com"
+                  value={formData.email || ''}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="sup-gst">GSTIN (Optional)</Label>
+                <Input
+                  id="sup-gst"
+                  placeholder="15-character GSTIN"
+                  value={formData.gstNumber || ''}
+                  onChange={(e) => setFormData({ ...formData, gstNumber: e.target.value.toUpperCase() })}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="sup-city">City *</Label>
+                <Input
+                  id="sup-city"
+                  value={formData.city}
+                  onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="sup-state">State *</Label>
+                <Input
+                  id="sup-state"
+                  value={formData.state}
+                  onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="sup-pincode">Pincode *</Label>
+                <Input
+                  id="sup-pincode"
+                  value={formData.pincode}
+                  onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="sup-address">Factory / Office Address *</Label>
+              <Input
+                id="sup-address"
+                placeholder="Industrial area or market street"
+                value={formData.address}
+                onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="sup-balance">Opening Payable Balance (₹)</Label>
+              <Input
+                id="sup-balance"
+                type="number"
+                value={formData.balance ?? 0}
+                onChange={(e) => setFormData({ ...formData, balance: Number(e.target.value) })}
+              />
+            </div>
+
+            <div className="flex justify-end gap-3 pt-4 border-t">
+              <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)} disabled={isSubmitting}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting ? 'Saving to Database...' : 'Save Supplier'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
