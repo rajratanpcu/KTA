@@ -198,14 +198,18 @@ export function parseTransportBillText(
     .map((l) => l.trim())
     .filter(Boolean)
 
-  // 1. Bill / CN / Bilty / LR / Invoice / GR / Challan Number
+  // 1. Bill / CN / Bilty / LR / Invoice / GR / Challan Number (exclude GST/PAN/Phone/Account/IFSC)
   let billNumber = ''
+  const billLines = lines.filter(
+    (l) => !/\b(gst|enr|pan|msme|udyam|ifsc|account|mob|phone|customer\s*care)\b/i.test(l)
+  )
+  const billText = billLines.join('\n')
   const billPatterns = [
     /\b(?:cn|c\.n\.|gr|g\.r\.|lr|l\.r\.|bilty|bill|invoice|inv|challan|receipt)\s*(?:no\.?|number|num|#|:|-)+\s*([A-Z0-9/-]{2,24})/i,
     /\b(?:no\.?|#)\s*[:-]\s*([A-Z0-9/-]{3,24})/i,
   ]
   for (const pat of billPatterns) {
-    const m = rawText.match(pat)
+    const m = billText.match(pat)
     if (m && m[1] && !/^\d{10}$/.test(m[1].trim())) {
       billNumber = m[1].trim()
       break
@@ -258,7 +262,7 @@ export function parseTransportBillText(
     const trLine = lines.find(
       (l) =>
         /(transport|logistics|cargo|roadlines|carriers|freight|travels|movers)/i.test(l) &&
-        !/@|e-?mail|mob\.?|phone|head\s*office|address|gst|pan\s*no|msme/i.test(l)
+        !/@|e-?mail|mob\.?|phone|head\s*office|address|gst|pan\s*no|msme|consignor|consignee|charges/i.test(l)
     )
     if (trLine) {
       detectedTransporterName = trLine.replace(/^[^A-Za-z0-9]+/, '').slice(0, 80)
@@ -274,6 +278,16 @@ export function parseTransportBillText(
 
   if (!freightCharges) {
     freightCharges = extractAmountForKeywords(lines, /\b(grand\s*total|net\s*amount|net\s*payable|total\s*amount|total|balance)\b/i)
+  }
+  if (!freightCharges) {
+    const pckgsMatch = rawText.match(/\bpckgs?\b[^\d]*(\d+(?:\.\d+)?)/i)
+    const rateMatch = rawText.match(/\brate\s*[:-]?\s*(\d+(?:\.\d+)?)/i)
+    if (pckgsMatch && rateMatch) {
+      const computed = Number(pckgsMatch[1]) * Number(rateMatch[1])
+      if (Number.isFinite(computed) && computed > 0) {
+        freightCharges = computed.toFixed(2)
+      }
+    }
   }
 
   return {
