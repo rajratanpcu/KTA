@@ -102,6 +102,7 @@ export default function TransportBills() {
   const [ocrProgress, setOcrProgress] = useState<number>(0)
   const [ocrRawText, setOcrRawText] = useState('')
   const [detectedTransporterName, setDetectedTransporterName] = useState('')
+  const [customTransporterName, setCustomTransporterName] = useState('')
   const [reviewForm, setReviewForm] = useState({
     billNumber: '',
     billDate: new Date().toISOString().slice(0, 10),
@@ -184,6 +185,7 @@ export default function TransportBills() {
     setOcrProgress(0)
     setOcrRawText('')
     setDetectedTransporterName('')
+    setCustomTransporterName('')
     setSelectedFile(file)
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl)
@@ -207,6 +209,7 @@ export default function TransportBills() {
           transporters.map((t) => ({ id: t.id, companyName: t.companyName }))
         )
         setDetectedTransporterName(extracted.detectedTransporterName)
+        setCustomTransporterName(extracted.transporterId ? '' : extracted.detectedTransporterName)
         setReviewForm({
           billNumber: extracted.billNumber,
           billDate: extracted.billDate,
@@ -252,6 +255,7 @@ export default function TransportBills() {
     setBillError('')
     setOcrRawText('')
     setDetectedTransporterName('')
+    setCustomTransporterName('')
     setSelectedFile(null)
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl)
@@ -302,21 +306,29 @@ export default function TransportBills() {
     let resolvedTransporterId = Number(reviewForm.transporterId)
     try {
       if (!resolvedTransporterId) {
-        const fallbackName = detectedTransporterName.trim()
+        const fallbackName = (customTransporterName || detectedTransporterName).trim()
         if (!fallbackName) {
-          setBillError('Please select or add a transporter.')
+          setBillError('Please select an existing transporter or enter a new transporter name.')
           return
         }
-        const createdTr = await createTransporterMutation.mutateAsync({
-          code: `TR-${String(Date.now()).slice(-4)}`,
-          companyName: fallbackName,
-          address: 'Hajipur',
-          city: 'Hajipur',
-          state: 'Bihar',
-          pincode: '844101',
-          active: true,
-        })
-        resolvedTransporterId = createdTr.id
+        const existing = transporters.find(
+          (t) => t.companyName.trim().toLowerCase() === fallbackName.toLowerCase()
+        )
+        if (existing) {
+          resolvedTransporterId = Number(existing.id)
+        } else {
+          const createdTr = await createTransporterMutation.mutateAsync({
+            code: `TR-${String(Date.now()).slice(-4)}`,
+            companyName: fallbackName,
+            address: 'Hajipur',
+            city: 'Hajipur',
+            state: 'Bihar',
+            pincode: '844101',
+            active: true,
+          })
+          resolvedTransporterId = createdTr.id
+          addToast(`New transporter "${fallbackName}" saved`, 'success')
+        }
       }
 
       const payload = {
@@ -873,28 +885,32 @@ export default function TransportBills() {
                   onChange={(e) => setReviewForm((p) => ({ ...p, vehicleNumber: e.target.value }))}
                 />
               </div>
-              <div className="flex gap-2">
-                <Select
-                  name="transporterId"
-                  required={!detectedTransporterName}
-                  value={reviewForm.transporterId}
-                  onChange={(e) => setReviewForm((p) => ({ ...p, transporterId: e.target.value }))}
-                  className="flex-1"
-                >
-                  <option value="" disabled>
-                    {detectedTransporterName
-                      ? `Auto-create: ${detectedTransporterName}`
-                      : transporters.length === 0
-                      ? 'No transporters — click + Add'
-                      : 'Select transporter'}
-                  </option>
-                  {transporters.map((transporter) => (
-                    <option key={transporter.id} value={transporter.id}>{transporter.companyName}</option>
-                  ))}
-                </Select>
-                <Button type="button" variant="outline" size="sm" onClick={() => setIsAddTransporterOpen(true)}>
-                  + Add
-                </Button>
+              <div className="space-y-2">
+                <div className="flex gap-2">
+                  <Select
+                    name="transporterId"
+                    value={reviewForm.transporterId}
+                    onChange={(e) => setReviewForm((p) => ({ ...p, transporterId: e.target.value }))}
+                    className="flex-1"
+                  >
+                    <option value="">+ New Transporter (type name below)</option>
+                    {transporters.map((transporter) => (
+                      <option key={transporter.id} value={transporter.id}>{transporter.companyName}</option>
+                    ))}
+                  </Select>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setIsAddTransporterOpen(true)}>
+                    + Add
+                  </Button>
+                </div>
+                {!reviewForm.transporterId && (
+                  <Input
+                    name="customTransporterName"
+                    placeholder="Enter new transporter name (auto-saved to system)"
+                    value={customTransporterName}
+                    onChange={(e) => setCustomTransporterName(e.target.value)}
+                    required
+                  />
+                )}
               </div>
               <Input
                 name="freightCharges"
