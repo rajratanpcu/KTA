@@ -297,23 +297,44 @@ export default function TransportBills() {
 
   const handleBillReviewSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const payload = {
-      billNumber: reviewForm.billNumber.trim(),
-      billDate: reviewForm.billDate,
-      transporterId: Number(reviewForm.transporterId),
-      vehicleNumber: reviewForm.vehicleNumber.trim() || undefined,
-      freightCharges: Number(reviewForm.freightCharges || 0),
-      loadingCharges: Number(reviewForm.loadingCharges || 0),
-      unloadingCharges: Number(reviewForm.unloadingCharges || 0),
-      otherCharges: Number(reviewForm.otherCharges || 0),
-      gstAmount: Number(reviewForm.gstAmount || 0),
-      status: 'PENDING',
-      scannedDocumentId: uploadedDocumentId ?? undefined,
-      needsReview: editingBillId === null,
-      items: billItems.filter((it) => it.itemName.trim().length > 0),
-    }
+    setBillError('')
 
+    let resolvedTransporterId = Number(reviewForm.transporterId)
     try {
+      if (!resolvedTransporterId) {
+        const fallbackName = detectedTransporterName.trim()
+        if (!fallbackName) {
+          setBillError('Please select or add a transporter.')
+          return
+        }
+        const createdTr = await createTransporterMutation.mutateAsync({
+          code: `TR-${String(Date.now()).slice(-4)}`,
+          companyName: fallbackName,
+          address: 'Hajipur',
+          city: 'Hajipur',
+          state: 'Bihar',
+          pincode: '844101',
+          active: true,
+        })
+        resolvedTransporterId = createdTr.id
+      }
+
+      const payload = {
+        billNumber: reviewForm.billNumber.trim(),
+        billDate: reviewForm.billDate,
+        transporterId: resolvedTransporterId,
+        vehicleNumber: reviewForm.vehicleNumber.trim() || undefined,
+        freightCharges: Number(reviewForm.freightCharges || 0),
+        loadingCharges: Number(reviewForm.loadingCharges || 0),
+        unloadingCharges: Number(reviewForm.unloadingCharges || 0),
+        otherCharges: Number(reviewForm.otherCharges || 0),
+        gstAmount: Number(reviewForm.gstAmount || 0),
+        status: 'PENDING',
+        scannedDocumentId: uploadedDocumentId ?? undefined,
+        needsReview: editingBillId === null,
+        items: billItems.filter((it) => it.itemName.trim().length > 0),
+      }
+
       if (editingBillId !== null) {
         await updateBillMutation.mutateAsync({ id: editingBillId, data: payload })
         addToast('Transport bill updated successfully', 'success')
@@ -855,13 +876,17 @@ export default function TransportBills() {
               <div className="flex gap-2">
                 <Select
                   name="transporterId"
-                  required
+                  required={!detectedTransporterName}
                   value={reviewForm.transporterId}
                   onChange={(e) => setReviewForm((p) => ({ ...p, transporterId: e.target.value }))}
                   className="flex-1"
                 >
                   <option value="" disabled>
-                    {transporters.length === 0 ? 'No transporters — click + Add' : 'Select transporter'}
+                    {detectedTransporterName
+                      ? `Auto-create: ${detectedTransporterName}`
+                      : transporters.length === 0
+                      ? 'No transporters — click + Add'
+                      : 'Select transporter'}
                   </option>
                   {transporters.map((transporter) => (
                     <option key={transporter.id} value={transporter.id}>{transporter.companyName}</option>
