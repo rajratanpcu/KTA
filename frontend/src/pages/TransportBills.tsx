@@ -1172,81 +1172,95 @@ export default function TransportBills() {
                   </Button>
                 </div>
                 {billItems.map((it, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                    <Select
-                      value={it.productId ? String(it.productId) : ''}
-                      onChange={(e) => {
-                        const prodId = Number(e.target.value)
-                        const prod = (catalogProducts || []).find((p) => p.id === prodId)
-                        setBillItems((prev) =>
-                          prev.map((row, i) =>
-                            i === idx
-                              ? {
-                                  ...row,
-                                  productId: prod ? prod.id : undefined,
-                                  productCode: prod ? prod.sku : undefined,
-                                  itemName: prod ? prod.name : row.itemName,
-                                  unit: prod?.unitAbbreviation || row.unit || 'Pcs',
-                                  rate: prod ? Number(prod.purchasePrice || 0) : row.rate,
-                                }
-                              : row
+                  <div key={idx} className="rounded-md border border-border/60 p-2 space-y-2 bg-muted/20">
+                    <div className="flex items-center gap-2">
+                      <Input
+                        placeholder="Item description (e.g. A S CLOTH)"
+                        value={it.itemName}
+                        onChange={(e) =>
+                          setBillItems((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, itemName: e.target.value } : row))
                           )
-                        )
-                      }}
-                      className="col-span-5 h-8 text-xs"
-                    >
-                      <option value="">Select godown product...</option>
-                      {(catalogProducts || []).map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} ({p.sku})
-                        </option>
-                      ))}
-                    </Select>
-                    <Input
-                      type="number"
-                      min="0.01"
-                      step="0.01"
-                      placeholder="Qty"
-                      value={it.quantity}
-                      onChange={(e) =>
-                        setBillItems((prev) =>
-                          prev.map((row, i) => (i === idx ? { ...row, quantity: Number(e.target.value) } : row))
-                        )
-                      }
-                      className="col-span-2 h-8 text-xs"
-                    />
-                    <Input
-                      placeholder="Unit"
-                      value={it.unit}
-                      onChange={(e) =>
-                        setBillItems((prev) =>
-                          prev.map((row, i) => (i === idx ? { ...row, unit: e.target.value } : row))
-                        )
-                      }
-                      className="col-span-2 h-8 text-xs"
-                    />
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="Rate"
-                      value={it.rate ?? ''}
-                      onChange={(e) =>
-                        setBillItems((prev) =>
-                          prev.map((row, i) => (i === idx ? { ...row, rate: Number(e.target.value) } : row))
-                        )
-                      }
-                      className="col-span-2 h-8 text-xs"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="col-span-1 h-8 w-8 text-destructive"
-                      onClick={() => setBillItems((prev) => prev.filter((_, i) => i !== idx))}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                        }
+                        className="h-8 text-xs flex-1"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-destructive shrink-0"
+                        onClick={() => setBillItems((prev) => prev.filter((_, i) => i !== idx))}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                    <div className="grid grid-cols-12 gap-2 items-center">
+                      <Select
+                        value={it.productId ? String(it.productId) : ''}
+                        onChange={(e) => {
+                          const prodId = Number(e.target.value)
+                          const prod = (catalogProducts || []).find((p) => p.id === prodId)
+                          setBillItems((prev) =>
+                            prev.map((row, i) =>
+                              i === idx
+                                ? {
+                                    ...row,
+                                    productId: prod ? prod.id : undefined,
+                                    productCode: prod ? prod.sku : undefined,
+                                    itemName: prod ? prod.name : row.itemName,
+                                    unit: prod?.unitAbbreviation || row.unit || 'Pcs',
+                                    rate: prod ? Number(prod.purchasePrice || 0) : row.rate,
+                                  }
+                                : row
+                            )
+                          )
+                        }}
+                        className="col-span-6 h-8 text-xs"
+                      >
+                        <option value="">Link godown product (optional)...</option>
+                        {(catalogProducts || []).map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.sku})
+                          </option>
+                        ))}
+                      </Select>
+                      <Input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        placeholder="Qty"
+                        value={it.quantity}
+                        onChange={(e) =>
+                          setBillItems((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, quantity: Number(e.target.value) } : row))
+                          )
+                        }
+                        className="col-span-2 h-8 text-xs"
+                      />
+                      <Input
+                        placeholder="Unit"
+                        value={it.unit}
+                        onChange={(e) =>
+                          setBillItems((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, unit: e.target.value } : row))
+                          )
+                        }
+                        className="col-span-2 h-8 text-xs"
+                      />
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="Rate"
+                        value={it.rate ?? ''}
+                        onChange={(e) =>
+                          setBillItems((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, rate: Number(e.target.value) } : row))
+                          )
+                        }
+                        className="col-span-2 h-8 text-xs"
+                      />
+                    </div>
                   </div>
                 ))}
               </div>
