@@ -85,7 +85,7 @@ class HttpClient {
     }
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), config?.timeout || 30000);
+    const timeout = setTimeout(() => controller.abort(), config?.timeout || 90000);
 
     try {
       const response = await fetch(url, {

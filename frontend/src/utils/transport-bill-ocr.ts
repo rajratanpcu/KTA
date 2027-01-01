@@ -31,12 +31,10 @@ const MONTH_MAP: Record<string, string> = {
 
 function normalizeDate(raw: string): string {
   const trimmed = raw.trim()
-  // YYYY-MM-DD or YYYY/MM/DD
   const iso = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/)
   if (iso) {
     return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`
   }
-  // DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY
   const dmy = trimmed.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/)
   if (dmy) {
     const year = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3]
@@ -46,7 +44,6 @@ function normalizeDate(raw: string): string {
       return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
     }
   }
-  // DD Mon YYYY (e.g. 15 Oct 2026)
   const dMonY = trimmed.match(/^(\d{1,2})\s+([A-Za-z]+),?\s+(\d{4})$/)
   if (dMonY) {
     const m = MONTH_MAP[dMonY[2].toLowerCase()]
@@ -62,7 +59,6 @@ function extractAmountForKeywords(lines: string[], keywords: RegExp): string {
     if (keywords.test(line)) {
       const nums = line.match(/(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d{1,2})?)/gi)
       if (nums && nums.length > 0) {
-        // Pick the last numeric token on the line (usually the amount column)
         const last = nums[nums.length - 1].replace(/[^0-9.]/g, '')
         const parsed = Number(last)
         if (Number.isFinite(parsed) && parsed > 0) {
@@ -74,10 +70,65 @@ function extractAmountForKeywords(lines: string[], keywords: RegExp): string {
   return ''
 }
 
+/**
+ * Preprocess an image file on an offscreen canvas (grayscale + contrast boost + optimal resolution)
+ * to improve Tesseract OCR accuracy on phone photos and scanned paper bills.
+ */
+async function preprocessImageForOcr(file: File): Promise<Blob | File> {
+  if (typeof document === 'undefined' || typeof createImageBitmap === 'undefined') {
+    return file
+  }
+  try {
+    const bitmap = await createImageBitmap(file)
+    const maxDim = 1800
+    const minDim = 900
+    let scale = 1
+    if (bitmap.width > maxDim) {
+      scale = maxDim / bitmap.width
+    } else if (bitmap.width < minDim) {
+      scale = Math.min(2, minDim / bitmap.width)
+    }
+
+    const width = Math.round(bitmap.width * scale)
+    const height = Math.round(bitmap.height * scale)
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return file
+
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, width, height)
+    ctx.drawImage(bitmap, 0, 0, width, height)
+    bitmap.close()
+
+    const imgData = ctx.getImageData(0, 0, width, height)
+    const data = imgData.data
+    // Grayscale + contrast stretch for sharper text
+    const contrast = 1.35
+    const intercept = 128 * (1 - contrast)
+    for (let i = 0; i < data.length; i += 4) {
+      const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]
+      const boosted = Math.max(0, Math.min(255, gray * contrast + intercept))
+      data[i] = boosted
+      data[i + 1] = boosted
+      data[i + 2] = boosted
+    }
+    ctx.putImageData(imgData, 0, 0)
+
+    return await new Promise<Blob | File>((resolve) => {
+      canvas.toBlob((blob) => resolve(blob || file), 'image/png')
+    })
+  } catch {
+    return file
+  }
+}
+
 export async function extractTextFromImage(
   file: File,
   onProgress?: (progressPct: number) => void
 ): Promise<string> {
+  const input = await preprocessImageForOcr(file)
   const worker = await createWorker('eng', 1, {
     logger: (m) => {
       if (m.status === 'recognizing text' && typeof m.progress === 'number' && onProgress) {
@@ -86,7 +137,7 @@ export async function extractTextFromImage(
     },
   })
   try {
-    const { data } = await worker.recognize(file)
+    const { data } = await worker.recognize(input)
     return data.text || ''
   } finally {
     await worker.terminate()
@@ -102,13 +153,18 @@ export function parseTransportBillText(
     .map((l) => l.trim())
     .filter(Boolean)
 
-  // 1. Bill / LR / Invoice / Bilty Number
+  // 1. Bill / Bilty / LR / Invoice / GR / Challan Number
   let billNumber = ''
-  const billMatch = rawText.match(
-    /(?:bill|invoice|inv|lr|l\.r\.|bilty|gr|g\.r\.|challan|receipt)\s*(?:no\.?|number|#|:|-)+\s*([A-Z0-9/-]{2,24})/i
-  )
-  if (billMatch) {
-    billNumber = billMatch[1].trim()
+  const billPatterns = [
+    /(?:bill|invoice|inv|lr|l\.r\.|bilty|b\.|gr|g\.r\.|challan|receipt)\s*(?:no\.?|number|num|#|:|-)+\s*([A-Z0-9/-]{2,24})/i,
+    /\b(?:no\.?|#)\s*[:-]\s*([A-Z0-9/-]{3,24})/i,
+  ]
+  for (const pat of billPatterns) {
+    const m = rawText.match(pat)
+    if (m && m[1]) {
+      billNumber = m[1].trim()
+      break
+    }
   }
 
   // 2. Bill Date
@@ -117,7 +173,7 @@ export function parseTransportBillText(
     /(?:date|dt\.?)\s*[:-]?\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})/i,
     /(?:date|dt\.?)\s*[:-]?\s*(\d{4}[-/]\d{1,2}[-/]\d{1,2})/i,
     /(?:date|dt\.?)\s*[:-]?\s*(\d{1,2}\s+[A-Za-z]+,?\s+\d{4})/i,
-    /\b(\d{1,2}[-/]\d{1,2}[-/]\d{4})\b/,
+    /\b(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})\b/,
     /\b(\d{4}[-/]\d{1,2}[-/]\d{1,2})\b/,
   ]
   for (const pat of datePatterns) {
@@ -163,14 +219,14 @@ export function parseTransportBillText(
   }
 
   // 5. Monetary Charges
-  let freightCharges = extractAmountForKeywords(lines, /\b(freight|lorry\s*hire|bhada|hire\s*charges)\b/i)
+  let freightCharges = extractAmountForKeywords(lines, /\b(freight|lorry\s*hire|bhada|hire\s*charges|to\s*pay)\b/i)
   const loadingCharges = extractAmountForKeywords(lines, /\b(loading|hamali)\b/i)
   const unloadingCharges = extractAmountForKeywords(lines, /\b(unloading)\b/i)
   const otherCharges = extractAmountForKeywords(lines, /\b(other|misc|detention|toll|bilty\s*charge)\b/i)
   const gstAmount = extractAmountForKeywords(lines, /\b(gst|cgst|sgst|igst|tax)\b/i)
 
   if (!freightCharges) {
-    freightCharges = extractAmountForKeywords(lines, /\b(grand\s*total|net\s*amount|total\s*amount|total)\b/i)
+    freightCharges = extractAmountForKeywords(lines, /\b(grand\s*total|net\s*amount|net\s*payable|total\s*amount|total)\b/i)
   }
 
   return {
