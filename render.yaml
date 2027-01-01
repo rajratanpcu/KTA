@@ -44,3 +44,5 @@ services:
         value: AdminPassword123!
       - key: UPLOAD_DIR
         value: /tmp/kta-uploads
+      - key: GEMINI_API_KEY
+        sync: false
