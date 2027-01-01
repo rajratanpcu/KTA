@@ -97,6 +97,9 @@ export interface TransportBillResponse {
   currency: string;
   status: string;
   scannedDocumentId: number | null;
+  scannedDocumentUrl?: string | null;
+  scannedDocumentName?: string | null;
+  scannedDocumentType?: string | null;
   extractionConfidence: number | null;
   needsReview: boolean;
   items: TransportBillItemResponse[];

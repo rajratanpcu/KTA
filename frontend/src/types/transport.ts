@@ -50,7 +50,10 @@ export interface TransportBill {
   balanceDue: number
   currency: string
   status: 'DRAFT' | 'PENDING' | 'PARTIALLY_PAID' | 'PAID' | 'OVERDUE'
+  scannedDocumentId?: number | null
   scannedDocumentUrl?: string
+  scannedDocumentName?: string
+  scannedDocumentType?: string
   extractionConfidence?: number
   needsReview: boolean
   createdBy: string

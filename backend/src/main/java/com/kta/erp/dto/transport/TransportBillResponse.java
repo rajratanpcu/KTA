@@ -44,6 +44,9 @@ public class TransportBillResponse {
     // Status and metadata
     private String status;
     private Long scannedDocumentId;
+    private String scannedDocumentUrl;
+    private String scannedDocumentName;
+    private String scannedDocumentType;
     private BigDecimal extractionConfidence;
     private Boolean needsReview;
 

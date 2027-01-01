@@ -238,6 +238,9 @@ public class TransportBillService {
         response.setStatus(bill.getStatus().name());
         if (bill.getScannedDocument() != null) {
             response.setScannedDocumentId(bill.getScannedDocument().getId());
+            response.setScannedDocumentUrl("/api/transport/documents/download/" + bill.getScannedDocument().getFilePath());
+            response.setScannedDocumentName(bill.getScannedDocument().getFileName());
+            response.setScannedDocumentType(bill.getScannedDocument().getFileType());
         }
         response.setExtractionConfidence(bill.getExtractionConfidence());
         response.setNeedsReview(bill.getNeedsReview());

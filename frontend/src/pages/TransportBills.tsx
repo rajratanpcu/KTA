@@ -13,6 +13,7 @@ import {
   Camera,
   IndianRupee,
   Building2,
+  ExternalLink,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -49,6 +50,10 @@ function toTransportBill(response: TransportBillResponse): TransportBill {
     id: String(response.id),
     transporterId: String(response.transporterId),
     status: response.status as TransportBill['status'],
+    scannedDocumentId: response.scannedDocumentId,
+    scannedDocumentUrl: response.scannedDocumentUrl ?? undefined,
+    scannedDocumentName: response.scannedDocumentName ?? undefined,
+    scannedDocumentType: response.scannedDocumentType ?? undefined,
     createdBy: String(response.createdById),
     items: response.items.map((item) => ({
       ...item,
@@ -56,6 +61,17 @@ function toTransportBill(response: TransportBillResponse): TransportBill {
       productId: item.productId == null ? undefined : String(item.productId),
     })),
   }
+}
+
+const API_BASE_URL =
+  ((import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL) ||
+  'http://localhost:8080'
+
+interface UploadedPreviewItem {
+  name: string
+  type: string
+  url: string
+  documentId: number
 }
 
 function toTransportPayment(response: TransportPaymentResponse): TransportPayment {
@@ -95,8 +111,12 @@ export default function TransportBills() {
   const [isPaymentOpen, setIsPaymentOpen] = useState(false)
   const [paymentError, setPaymentError] = useState('')
   const [viewMode, setViewMode] = useState<'bills' | 'transporters' | 'payments'>('bills')
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [uploadedPreviews, setUploadedPreviews] = useState<UploadedPreviewItem[]>([])
+  const [activePreviewIdx, setActivePreviewIdx] = useState(0)
+  const [savedDocUrl, setSavedDocUrl] = useState<string | null>(null)
+  const [savedDocIsPdf, setSavedDocIsPdf] = useState(false)
+  const [savedDocName, setSavedDocName] = useState('')
+  const [loadingDoc, setLoadingDoc] = useState(false)
   const [scanError, setScanError] = useState('')
   const [isExtracting, setIsExtracting] = useState(false)
   const [ocrProgress, setOcrProgress] = useState<number>(0)
@@ -175,10 +195,55 @@ export default function TransportBills() {
     }
   }
 
+  const clearUploadedPreviews = () => {
+    setUploadedPreviews((prev) => {
+      prev.forEach((item) => URL.revokeObjectURL(item.url))
+      return []
+    })
+    setActivePreviewIdx(0)
+  }
+
+  const clearSavedDoc = () => {
+    setSavedDocUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev)
+      return null
+    })
+    setSavedDocIsPdf(false)
+    setSavedDocName('')
+  }
+
+  const loadSavedDocument = async (docUrl?: string, docName?: string, docType?: string) => {
+    clearSavedDoc()
+    if (!docUrl) return
+    setLoadingDoc(true)
+    try {
+      const base = API_BASE_URL.replace(/\/+$/, '')
+      const fullUrl = docUrl.startsWith('http') ? docUrl : `${base}${docUrl.startsWith('/') ? '' : '/'}${docUrl}`
+      const headers: Record<string, string> = {}
+      const username = sessionStorage.getItem('kta_auth_username')
+      const password = sessionStorage.getItem('kta_auth_password')
+      if (username && password) {
+        headers['Authorization'] = `Basic ${btoa(`${username}:${password}`)}`
+      }
+      const res = await fetch(fullUrl, { headers })
+      if (!res.ok) return
+      const blob = await res.blob()
+      const objectUrl = URL.createObjectURL(blob)
+      const mime = docType || blob.type || ''
+      setSavedDocUrl(objectUrl)
+      setSavedDocIsPdf(mime.toLowerCase().includes('pdf') || (docName || docUrl).toLowerCase().endsWith('.pdf'))
+      setSavedDocName(docName || docUrl.split('/').pop() || 'Original Transport Bill')
+    } catch {
+      // Ignore preview fetch errors
+    } finally {
+      setLoadingDoc(false)
+    }
+  }
+
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
+    const files = Array.from(e.target.files || [])
     e.target.value = ''
-    if (!file) return
+    if (files.length === 0) return
 
     setScanError('')
     setBillError('')
@@ -186,17 +251,33 @@ export default function TransportBills() {
     setOcrRawText('')
     setDetectedTransporterName('')
     setCustomTransporterName('')
-    setSelectedFile(file)
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl)
-    }
-    setPreviewUrl(URL.createObjectURL(file))
+    clearSavedDoc()
+    clearUploadedPreviews()
     setIsExtracting(true)
 
     try {
-      const uploadedDocument = await uploadDocumentMutation.mutateAsync(file)
-      setUploadedDocumentId(uploadedDocument.documentId)
-      const aiData = uploadedDocument.extracted
+      const uploadedItems: UploadedPreviewItem[] = []
+      let primaryExtracted: Awaited<ReturnType<typeof uploadDocumentMutation.mutateAsync>>['extracted'] = null
+
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i]
+        const uploadedDocument = await uploadDocumentMutation.mutateAsync(f)
+        if (i === 0) {
+          primaryExtracted = uploadedDocument.extracted
+        }
+        uploadedItems.push({
+          name: f.name,
+          type: f.type,
+          url: URL.createObjectURL(f),
+          documentId: uploadedDocument.documentId,
+        })
+      }
+
+      const primaryFile = files[0]
+      setUploadedPreviews(uploadedItems)
+      setActivePreviewIdx(0)
+      setUploadedDocumentId(uploadedItems[0].documentId)
+      const aiData = primaryExtracted
 
       if (aiData) {
         const matchedTr = aiData.transporterName
@@ -229,10 +310,15 @@ export default function TransportBills() {
             amount: it.amount ?? 0,
           }))
         )
-        addToast(`AI extracted bill details from "${file.name}"`, 'success')
+        addToast(
+          files.length > 1
+            ? `Uploaded ${files.length} files & AI extracted details from "${primaryFile.name}"`
+            : `AI extracted bill details from "${primaryFile.name}"`,
+          'success'
+        )
       } else {
-        const rawText = file.type.startsWith('image/')
-          ? await extractTextFromImage(file, (pct) => setOcrProgress(pct)).catch(() => '')
+        const rawText = primaryFile.type.startsWith('image/')
+          ? await extractTextFromImage(primaryFile, (pct) => setOcrProgress(pct)).catch(() => '')
           : ''
         setOcrRawText(rawText)
 
@@ -254,7 +340,12 @@ export default function TransportBills() {
             otherCharges: extracted.otherCharges,
             gstAmount: extracted.gstAmount,
           })
-          addToast(`Uploaded & extracted fields from "${file.name}"`, 'success')
+          addToast(
+            files.length > 1
+              ? `Uploaded ${files.length} files & extracted fields from "${primaryFile.name}"`
+              : `Uploaded & extracted fields from "${primaryFile.name}"`,
+            'success'
+          )
         } else {
           setReviewForm({
             billNumber: '',
@@ -267,7 +358,12 @@ export default function TransportBills() {
             otherCharges: '',
             gstAmount: '',
           })
-          addToast(`Uploaded "${file.name}" — review bill details to save`, 'success')
+          addToast(
+            files.length > 1
+              ? `Uploaded ${files.length} files — review bill details to save`
+              : `Uploaded "${primaryFile.name}" — review bill details to save`,
+            'success'
+          )
         }
         setBillItems([])
       }
@@ -290,12 +386,9 @@ export default function TransportBills() {
     setOcrRawText('')
     setDetectedTransporterName('')
     setCustomTransporterName('')
-    setSelectedFile(null)
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl)
-      setPreviewUrl(null)
-    }
-    setUploadedDocumentId(null)
+    clearUploadedPreviews()
+    setUploadedDocumentId(bill.scannedDocumentId ?? null)
+    void loadSavedDocument(bill.scannedDocumentUrl, bill.scannedDocumentName, bill.scannedDocumentType)
     setReviewForm({
       billNumber: bill.billNumber,
       billDate: bill.billDate.slice(0, 10),
@@ -323,6 +416,7 @@ export default function TransportBills() {
 
   const handleViewBill = (bill: TransportBill) => {
     setSelectedBill(bill)
+    void loadSavedDocument(bill.scannedDocumentUrl, bill.scannedDocumentName, bill.scannedDocumentType)
     setIsViewOpen(true)
   }
 
@@ -392,11 +486,8 @@ export default function TransportBills() {
       setEditingBillId(null)
       setUploadedDocumentId(null)
       setBillItems([])
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl)
-        setPreviewUrl(null)
-      }
-      setSelectedFile(null)
+      clearUploadedPreviews()
+      clearSavedDoc()
     } catch (error) {
       setBillError(error instanceof Error ? error.message : 'Unable to save the transport bill.')
     }
@@ -814,12 +905,13 @@ export default function TransportBills() {
                   <input
                     type="file"
                     accept=".jpg,.jpeg,.png,.webp,.pdf"
+                    multiple
                     onChange={handleFileSelect}
                     className="hidden"
                     id="file-upload"
                   />
                   <Button type="button" onClick={() => document.getElementById('file-upload')?.click()}>
-                    <span>Choose File</span>
+                    <span>Choose File(s)</span>
                   </Button>
                 </div>
 
@@ -848,6 +940,7 @@ export default function TransportBills() {
                     type="file"
                     accept="image/*"
                     capture="environment"
+                    multiple
                     onChange={handleFileSelect}
                     className="hidden"
                     id="transport-bill-camera"
@@ -881,14 +974,75 @@ export default function TransportBills() {
             <DialogClose onClick={() => setIsReviewOpen(false)} />
           </DialogHeader>
           <div className="grid gap-6 md:grid-cols-2">
-            {previewUrl && selectedFile && (
-              <div className="border border-border rounded-lg p-2 bg-muted/30 flex flex-col items-center justify-center min-h-[260px]">
-                {selectedFile.type === 'application/pdf' ? (
-                  <iframe src={previewUrl} title="Uploaded PDF" className="w-full h-72 rounded" />
-                ) : (
-                  <img src={previewUrl} alt="Uploaded transport bill" className="max-h-72 object-contain rounded" />
-                )}
-                <p className="text-xs text-muted-foreground mt-2 truncate max-w-full">{selectedFile.name}</p>
+            {(uploadedPreviews.length > 0 || loadingDoc || savedDocUrl) && (
+              <div className="border border-border rounded-lg p-3 bg-muted/30 flex flex-col items-center justify-center min-h-[260px] gap-2">
+                {uploadedPreviews.length > 0 ? (
+                  <>
+                    {uploadedPreviews.length > 1 && (
+                      <div className="flex flex-wrap gap-1.5 w-full justify-center pb-1">
+                        {uploadedPreviews.map((item, idx) => (
+                          <Button
+                            key={item.documentId}
+                            type="button"
+                            size="sm"
+                            variant={idx === activePreviewIdx ? 'default' : 'outline'}
+                            className="h-7 text-xs px-2"
+                            onClick={() => setActivePreviewIdx(idx)}
+                          >
+                            File {idx + 1}
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                    {(() => {
+                      const active = uploadedPreviews[activePreviewIdx] || uploadedPreviews[0]
+                      const isPdf = active.type === 'application/pdf' || active.name.toLowerCase().endsWith('.pdf')
+                      return (
+                        <>
+                          {isPdf ? (
+                            <iframe src={active.url} title={active.name} className="w-full h-72 rounded" />
+                          ) : (
+                            <img src={active.url} alt={active.name} className="max-h-72 object-contain rounded" />
+                          )}
+                          <div className="flex items-center justify-between gap-2 w-full mt-1">
+                            <p className="text-xs text-muted-foreground truncate">{active.name}</p>
+                            <a
+                              href={active.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline shrink-0"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                              Open original file
+                            </a>
+                          </div>
+                        </>
+                      )
+                    })()}
+                  </>
+                ) : loadingDoc ? (
+                  <p className="text-xs text-muted-foreground">Loading saved bill document...</p>
+                ) : savedDocUrl ? (
+                  <>
+                    {savedDocIsPdf ? (
+                      <iframe src={savedDocUrl} title={savedDocName} className="w-full h-72 rounded" />
+                    ) : (
+                      <img src={savedDocUrl} alt={savedDocName} className="max-h-72 object-contain rounded" />
+                    )}
+                    <div className="flex items-center justify-between gap-2 w-full mt-1">
+                      <p className="text-xs text-muted-foreground truncate">{savedDocName}</p>
+                      <a
+                        href={savedDocUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline shrink-0"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Open original file
+                      </a>
+                    </div>
+                  </>
+                ) : null}
               </div>
             )}
             <form className="grid gap-3" onSubmit={handleBillReviewSubmit}>
@@ -1131,6 +1285,33 @@ export default function TransportBills() {
                 <div><span className="text-muted-foreground">Vehicle:</span> <span className="font-medium">{selectedBill.vehicleNumber || '-'}</span></div>
                 <div><span className="text-muted-foreground">Total:</span> <span className="font-bold">₹{selectedBill.totalAmount.toLocaleString('en-IN')}</span></div>
               </div>
+              {(loadingDoc || savedDocUrl) && (
+                <div className="border border-border rounded-lg p-3 bg-muted/30 flex flex-col items-center gap-2">
+                  {loadingDoc ? (
+                    <p className="text-xs text-muted-foreground py-4">Loading saved bill document...</p>
+                  ) : savedDocUrl ? (
+                    <>
+                      {savedDocIsPdf ? (
+                        <iframe src={savedDocUrl} title={savedDocName} className="w-full h-64 rounded" />
+                      ) : (
+                        <img src={savedDocUrl} alt={savedDocName} className="max-h-64 object-contain rounded" />
+                      )}
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="text-xs text-muted-foreground truncate">{savedDocName}</span>
+                        <a
+                          href={savedDocUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline shrink-0"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Open original file
+                        </a>
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              )}
               <div>
                 <h4 className="font-semibold mb-2">Purchased / Godown Products ({selectedBill.items.length})</h4>
                 {selectedBill.items.length === 0 ? (
