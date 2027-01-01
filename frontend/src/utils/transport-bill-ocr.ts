@@ -201,12 +201,12 @@ export function parseTransportBillText(
   // 1. Bill / CN / Bilty / LR / Invoice / GR / Challan Number
   let billNumber = ''
   const billPatterns = [
-    /(?:cn|c\.n\.|gr|g\.r\.|lr|l\.r\.|bilty|b\.|bill|invoice|inv|challan|receipt)\s*(?:no\.?|number|num|#|:|-)+\s*([A-Z0-9/-]{2,24})/i,
+    /\b(?:cn|c\.n\.|gr|g\.r\.|lr|l\.r\.|bilty|bill|invoice|inv|challan|receipt)\s*(?:no\.?|number|num|#|:|-)+\s*([A-Z0-9/-]{2,24})/i,
     /\b(?:no\.?|#)\s*[:-]\s*([A-Z0-9/-]{3,24})/i,
   ]
   for (const pat of billPatterns) {
     const m = rawText.match(pat)
-    if (m && m[1]) {
+    if (m && m[1] && !/^\d{10}$/.test(m[1].trim())) {
       billNumber = m[1].trim()
       break
     }
@@ -255,8 +255,10 @@ export function parseTransportBillText(
     }
   }
   if (!detectedTransporterName) {
-    const trLine = lines.find((l) =>
-      /(transport|logistics|cargo|roadlines|carriers|freight|travels|movers)/i.test(l)
+    const trLine = lines.find(
+      (l) =>
+        /(transport|logistics|cargo|roadlines|carriers|freight|travels|movers)/i.test(l) &&
+        !/@|e-?mail|mob\.?|phone|head\s*office|address|gst|pan\s*no|msme/i.test(l)
     )
     if (trLine) {
       detectedTransporterName = trLine.replace(/^[^A-Za-z0-9]+/, '').slice(0, 80)

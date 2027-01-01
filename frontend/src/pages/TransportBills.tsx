@@ -904,7 +904,6 @@ export default function TransportBills() {
                 placeholder="Freight charges (₹)"
                 value={reviewForm.freightCharges}
                 onChange={(e) => setReviewForm((p) => ({ ...p, freightCharges: e.target.value }))}
-                required
               />
               <div className="grid grid-cols-2 gap-2">
                 <Input

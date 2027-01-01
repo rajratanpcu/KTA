@@ -7,8 +7,12 @@ import {
   RefreshCw,
   CheckCircle2,
   AlertCircle,
-  Plus
+  Plus,
+  Trash2,
+  Printer,
 } from 'lucide-react'
+import { Select } from '@/components/ui/select'
+import { useProducts } from '@/hooks/use-core-queries'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -25,7 +29,17 @@ import {
 import { excelService, SalesInvoice, CreateInvoiceInput } from '@/services/excel-api'
 import { Link } from 'react-router-dom'
 
+interface InvoiceItemDraft {
+  productId?: number
+  itemName: string
+  quantity: number
+  unit: string
+  unitPrice: number
+  lineTotal: number
+}
+
 export default function Sales() {
+  const { data: catalogProducts } = useProducts()
   const [invoices, setInvoices] = useState<SalesInvoice[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
@@ -33,6 +47,7 @@ export default function Sales() {
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [lineItems, setLineItems] = useState<InvoiceItemDraft[]>([])
 
   const [formData, setFormData] = useState<CreateInvoiceInput>({
     invoiceNumber: '',
@@ -80,6 +95,66 @@ export default function Sales() {
     fetchInvoices()
   }, [fetchInvoices])
 
+  const handlePrintPdf = async (inv: SalesInvoice) => {
+    let items: { itemName: string; quantity: number; unit: string; unitPrice: number; lineTotal: number }[] = []
+    try {
+      items = await excelService.getInvoiceItems(inv.id)
+    } catch {
+      items = []
+    }
+    const win = window.open('', '_blank', 'width=850,height=900')
+    if (!win) return
+    const rowsHtml = items.length > 0
+      ? items.map((it, idx) => `
+          <tr>
+            <td style="padding:8px;border:1px solid #ddd;">${idx + 1}</td>
+            <td style="padding:8px;border:1px solid #ddd;">${it.itemName}</td>
+            <td style="padding:8px;border:1px solid #ddd;text-align:right;">${it.quantity} ${it.unit || ''}</td>
+            <td style="padding:8px;border:1px solid #ddd;text-align:right;">₹${Number(it.unitPrice).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+            <td style="padding:8px;border:1px solid #ddd;text-align:right;">₹${Number(it.lineTotal).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+          </tr>`).join('')
+      : `<tr><td colspan="5" style="padding:8px;border:1px solid #ddd;text-align:center;color:#666;">${inv.notes || 'Consolidated Invoice'}</td></tr>`
+
+    win.document.write(`<!DOCTYPE html><html><head><title>Invoice ${inv.invoiceNumber}</title></head><body style="font-family:Arial,sans-serif;padding:32px;color:#111;">
+      <div style="display:flex;justify-content:space-between;border-bottom:2px solid #1e293b;padding-bottom:12px;margin-bottom:20px;">
+        <div><h1 style="margin:0;font-size:22px;">KUSHWAHA TENT AGENCY</h1><p style="margin:4px 0;font-size:12px;color:#475569;">Umesh Cinema Road, Hajipur, Vaishali, Bihar - 844101</p></div>
+        <div style="text-align:right;"><h2 style="margin:0;font-size:18px;color:#1e40af;">TAX / SALES INVOICE</h2><p style="margin:4px 0;font-size:13px;"><strong>Invoice #:</strong> ${inv.invoiceNumber}<br/><strong>Date:</strong> ${inv.invoiceDate}</p></div>
+      </div>
+      <div style="margin-bottom:20px;font-size:14px;"><strong>Billed To:</strong> ${inv.customerName}<br/><strong>Payment Mode:</strong> ${inv.paymentMode || 'Cash'} &nbsp;|&nbsp; <strong>Status:</strong> ${inv.paymentStatus}</div>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:20px;">
+        <thead><tr style="background:#f1f5f9;"><th style="padding:8px;border:1px solid #ddd;text-align:left;">#</th><th style="padding:8px;border:1px solid #ddd;text-align:left;">Product / Item</th><th style="padding:8px;border:1px solid #ddd;text-align:right;">Qty</th><th style="padding:8px;border:1px solid #ddd;text-align:right;">Rate</th><th style="padding:8px;border:1px solid #ddd;text-align:right;">Amount</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+      <div style="margin-left:auto;width:280px;font-size:14px;">
+        <div style="display:flex;justify-content:space-between;padding:4px 0;"><span>Total Amount:</span><strong>₹${Number(inv.totalAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></div>
+        <div style="display:flex;justify-content:space-between;padding:4px 0;"><span>Paid Amount:</span><span>₹${Number(inv.paidAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div>
+        <div style="display:flex;justify-content:space-between;padding:6px 0;border-top:2px solid #1e293b;margin-top:4px;"><span>Balance Due:</span><strong>₹${Number(inv.balanceDue).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></div>
+      </div>
+      <script>window.onload = function(){ window.print(); }</script>
+    </body></html>`)
+    win.document.close()
+  }
+
+  const addLineItem = () => {
+    setLineItems((prev) => [...prev, { itemName: '', quantity: 1, unit: 'Pcs', unitPrice: 0, lineTotal: 0 }])
+  }
+
+  const updateLineItem = (idx: number, patch: Partial<InvoiceItemDraft>) => {
+    setLineItems((prev) => {
+      const next = prev.map((row, i) => {
+        if (i !== idx) return row
+        const updated = { ...row, ...patch }
+        updated.lineTotal = Number((updated.quantity * updated.unitPrice).toFixed(2))
+        return updated
+      })
+      const sum = next.reduce((acc, r) => acc + r.lineTotal, 0)
+      if (sum > 0) {
+        setFormData((f) => ({ ...f, totalAmount: Number(sum.toFixed(2)) }))
+      }
+      return next
+    })
+  }
+
   const filteredInvoices = invoices.filter((inv) => {
     const matchesSearch =
       inv.invoiceNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -106,6 +181,7 @@ export default function Sales() {
       paymentMode: 'Cash',
       notes: '',
     })
+    setLineItems([])
     setIsCreateOpen(true)
   }
 
@@ -115,7 +191,12 @@ export default function Sales() {
     setStatusMsg(null)
 
     try {
-      const created = await excelService.createInvoice(formData)
+      const validItems = lineItems.filter((i) => i.itemName.trim().length > 0)
+      const created = await excelService.createInvoice({
+        ...formData,
+        items: validItems.length > 0 ? validItems : undefined,
+      })
+      setLineItems([])
       setStatusMsg({
         type: 'success',
         text: `Invoice #${created.invoiceNumber} for "${created.customerName}" persisted to database successfully.`,
@@ -256,12 +337,13 @@ export default function Sales() {
                   <TableHead className="text-right">Balance Due</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Payment Mode</TableHead>
+                  <TableHead className="text-right">PDF</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredInvoices.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
+                    <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
                       No invoices match the specified criteria.
                     </TableCell>
                   </TableRow>
@@ -299,6 +381,18 @@ export default function Sales() {
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
                         {inv.paymentMode || 'Cash'}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handlePrintPdf(inv)}
+                          title="Generate / Print PDF Invoice"
+                        >
+                          <Printer className="h-4 w-4 mr-1" />
+                          PDF
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))
@@ -348,6 +442,75 @@ export default function Sales() {
                 onChange={(e) => setFormData({ ...formData, customerName: e.target.value })}
                 required
               />
+            </div>
+
+            <div className="space-y-2 border border-border rounded-md p-3">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Products / Line Items ({lineItems.length})
+                </Label>
+                <Button type="button" variant="outline" size="sm" onClick={addLineItem}>
+                  <Plus className="h-3.5 w-3.5 mr-1" />
+                  Add Product
+                </Button>
+              </div>
+              {lineItems.map((it, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                  <Select
+                    value={it.productId ? String(it.productId) : ''}
+                    onChange={(e) => {
+                      const prodId = Number(e.target.value)
+                      const prod = (catalogProducts || []).find((p) => p.id === prodId)
+                      if (prod) {
+                        updateLineItem(idx, {
+                          productId: prod.id,
+                          itemName: prod.name,
+                          unit: prod.unitAbbreviation || 'Pcs',
+                          unitPrice: Number(prod.sellingPrice || 0),
+                        })
+                      }
+                    }}
+                    className="col-span-5 h-8 text-xs"
+                  >
+                    <option value="">Select product...</option>
+                    {(catalogProducts || []).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.sku})
+                      </option>
+                    ))}
+                  </Select>
+                  <Input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    placeholder="Qty"
+                    value={it.quantity}
+                    onChange={(e) => updateLineItem(idx, { quantity: Number(e.target.value) })}
+                    className="col-span-2 h-8 text-xs"
+                  />
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="Rate"
+                    value={it.unitPrice}
+                    onChange={(e) => updateLineItem(idx, { unitPrice: Number(e.target.value) })}
+                    className="col-span-2 h-8 text-xs"
+                  />
+                  <div className="col-span-2 text-right text-xs font-semibold">
+                    ₹{it.lineTotal.toLocaleString('en-IN')}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="col-span-1 h-8 w-8 text-destructive"
+                    onClick={() => setLineItems((prev) => prev.filter((_, i) => i !== idx))}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              ))}
             </div>
 
             <div className="grid grid-cols-2 gap-4">
