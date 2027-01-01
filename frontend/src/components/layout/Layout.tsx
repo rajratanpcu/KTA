@@ -26,6 +26,7 @@ import { ThemeSwitcher } from '@/components/ui/theme-switcher'
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+  { name: 'Customers', href: '/customers', icon: Users },
   { name: 'Products', href: '/products', icon: Package },
   { name: 'Inventory', href: '/inventory', icon: Warehouse },
   { name: 'Godowns', href: '/godowns', icon: MapPin },
@@ -34,7 +35,6 @@ const navigation = [
   { name: 'Sales & Billing', href: '/sales', icon: ShoppingBag },
   { name: 'Transport', href: '/transport', icon: Truck },
   { name: 'Transport Bills', href: '/transport-bills', icon: FileTextIcon },
-  { name: 'Customers', href: '/customers', icon: Users },
   { name: 'Suppliers', href: '/suppliers', icon: Building2 },
   { name: 'Reports', href: '/reports', icon: FileText },
   { name: 'Expenses', href: '/expenses', icon: Receipt },
