@@ -31,7 +31,9 @@ import {
   demoTransportPayments,
 } from '@/data/transportData'
 import type { TransportBill } from '@/types/transport'
-import { useCreateTransportBill, useCreateTransportPayment, useTransportBills, useTransporters, useTransportPayments, useUploadTransportDocument } from '@/hooks/use-transport-queries'
+import { useCreateTransportBill, useCreateTransportPayment, useCreateTransporter, useTransportBills, useTransporters, useTransportPayments, useUploadTransportDocument } from '@/hooks/use-transport-queries'
+import { useToast } from '@/components/ui/toast'
+import { Label } from '@/components/ui/label'
 import type { TransportBillResponse, TransportPaymentResponse, TransporterResponse } from '@/services/transport-api'
 import type { TransportPayment, Transporter } from '@/types/transport'
 
@@ -73,19 +75,25 @@ export default function TransportBills() {
   const uploadDocumentMutation = useUploadTransportDocument()
   const createBillMutation = useCreateTransportBill()
   const createPaymentMutation = useCreateTransportPayment()
+  const createTransporterMutation = useCreateTransporter()
+  const { addToast } = useToast()
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [transporterFilter, setTransporterFilter] = useState('all')
   const [isScanOpen, setIsScanOpen] = useState(false)
   const [isReviewOpen, setIsReviewOpen] = useState(false)
+  const [isAddTransporterOpen, setIsAddTransporterOpen] = useState(false)
   const [selectedBill, setSelectedBill] = useState<TransportBill | null>(null)
   const [isPaymentOpen, setIsPaymentOpen] = useState(false)
   const [paymentError, setPaymentError] = useState('')
   const [viewMode, setViewMode] = useState<'bills' | 'transporters' | 'payments'>('bills')
-  const [, setSelectedFile] = useState<File | null>(null)
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [scanError, setScanError] = useState('')
   const [isExtracting, setIsExtracting] = useState(false)
   const [uploadedDocumentId, setUploadedDocumentId] = useState<number | null>(null)
   const [billError, setBillError] = useState('')
+  const [transporterError, setTransporterError] = useState('')
 
   const bills = transportBillsQuery.isError
     ? demoTransportBills
@@ -143,18 +151,30 @@ export default function TransportBills() {
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (file) {
-      setSelectedFile(file)
-      setIsExtracting(true)
-      try {
-        const uploadedDocument = await uploadDocumentMutation.mutateAsync(file)
-        setUploadedDocumentId(uploadedDocument.documentId)
-        setBillError('')
-      } finally {
-        setIsExtracting(false)
-        setIsScanOpen(false)
-        setIsReviewOpen(true)
-      }
+    e.target.value = ''
+    if (!file) return
+
+    setScanError('')
+    setBillError('')
+    setSelectedFile(file)
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl)
+    }
+    setPreviewUrl(URL.createObjectURL(file))
+    setIsExtracting(true)
+
+    try {
+      const uploadedDocument = await uploadDocumentMutation.mutateAsync(file)
+      setUploadedDocumentId(uploadedDocument.documentId)
+      setIsScanOpen(false)
+      setIsReviewOpen(true)
+      addToast(`Uploaded "${file.name}" — review bill details to save`, 'success')
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Failed to upload transport bill document.'
+      setScanError(msg)
+      addToast(msg, 'error')
+    } finally {
+      setIsExtracting(false)
     }
   }
 
@@ -171,14 +191,43 @@ export default function TransportBills() {
         unloadingCharges: Number(formData.get('unloadingCharges') || 0),
         otherCharges: Number(formData.get('otherCharges') || 0),
         gstAmount: Number(formData.get('gstAmount') || 0),
-        status: 'DRAFT',
+        status: 'PENDING',
         scannedDocumentId: uploadedDocumentId ?? undefined,
         needsReview: true,
       })
       setIsReviewOpen(false)
       setUploadedDocumentId(null)
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl)
+        setPreviewUrl(null)
+      }
+      setSelectedFile(null)
+      addToast('Transport bill saved to database', 'success')
     } catch (error) {
       setBillError(error instanceof Error ? error.message : 'Unable to save the transport bill.')
+    }
+  }
+
+  const handleCreateTransporter = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setTransporterError('')
+    const formData = new FormData(event.currentTarget)
+    try {
+      await createTransporterMutation.mutateAsync({
+        code: String(formData.get('code')).trim(),
+        companyName: String(formData.get('companyName')).trim(),
+        contactPerson: String(formData.get('contactPerson') || '').trim() || undefined,
+        phone: String(formData.get('phone') || '').trim() || undefined,
+        address: String(formData.get('address') || 'Hajipur').trim(),
+        city: String(formData.get('city') || 'Hajipur').trim(),
+        state: String(formData.get('state') || 'Bihar').trim(),
+        pincode: String(formData.get('pincode') || '844101').trim(),
+        active: true,
+      })
+      setIsAddTransporterOpen(false)
+      addToast('Transporter added successfully', 'success')
+    } catch (error) {
+      setTransporterError(error instanceof Error ? error.message : 'Failed to create transporter')
     }
   }
 
@@ -218,15 +267,21 @@ export default function TransportBills() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">Transport Bills</h1>
-          <p className="text-muted-foreground mt-1">Scan, manage, and track transport bill payments</p>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Transport Bills</h1>
+          <p className="text-sm text-muted-foreground mt-1">Scan, manage, and track transport bill payments</p>
         </div>
-        <Button onClick={() => setIsScanOpen(true)} size="lg" className="gap-2">
-          <Camera className="h-5 w-5" />
-          Scan Transport Bill
-        </Button>
+        <div className="flex items-center gap-2.5">
+          <Button variant="outline" onClick={() => setIsAddTransporterOpen(true)}>
+            <Building2 className="h-4 w-4 mr-2" />
+            Add Transporter
+          </Button>
+          <Button onClick={() => { setScanError(''); setIsScanOpen(true) }} className="gap-2">
+            <Camera className="h-4 w-4" />
+            Scan Transport Bill
+          </Button>
+        </div>
       </div>
 
       {/* Summary Cards */}
@@ -553,17 +608,21 @@ export default function TransportBills() {
                   </p>
                   <input
                     type="file"
-                    accept=".jpg,.jpeg,.png,.pdf"
+                    accept=".jpg,.jpeg,.png,.webp,.pdf"
                     onChange={handleFileSelect}
                     className="hidden"
                     id="file-upload"
                   />
-                  <label htmlFor="file-upload">
-                    <Button type="button" onClick={() => document.getElementById('file-upload')?.click()}>
-                      <span>Choose File</span>
-                    </Button>
-                  </label>
+                  <Button type="button" onClick={() => document.getElementById('file-upload')?.click()}>
+                    <span>Choose File</span>
+                  </Button>
                 </div>
+
+                {scanError && (
+                  <p className="text-sm text-destructive text-center" role="alert">
+                    {scanError}
+                  </p>
+                )}
 
                 <div className="relative">
                   <div className="absolute inset-0 flex items-center">
@@ -580,7 +639,15 @@ export default function TransportBills() {
                   <p className="text-sm text-muted-foreground mb-4">
                     Use your device camera to capture the bill
                   </p>
-                  <Button variant="outline" onClick={() => document.getElementById('transport-bill-file')?.click()}>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handleFileSelect}
+                    className="hidden"
+                    id="transport-bill-camera"
+                  />
+                  <Button type="button" variant="outline" onClick={() => document.getElementById('transport-bill-camera')?.click()}>
                     <Camera className="h-4 w-4 mr-2" />
                     Open Camera
                   </Button>
@@ -599,32 +666,111 @@ export default function TransportBills() {
         </DialogContent>
       </Dialog>
 
-      {/* Manual review dialog: OCR is intentionally not treated as verified data. */}
+      {/* Manual review dialog with live document preview */}
       <Dialog open={isReviewOpen} onOpenChange={setIsReviewOpen}>
-        <DialogContent className="max-w-6xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Review Extracted Bill Data</DialogTitle>
+            <DialogTitle>Review Scanned Transport Bill</DialogTitle>
             <DialogClose onClick={() => setIsReviewOpen(false)} />
           </DialogHeader>
-          <form className="grid gap-4 md:grid-cols-2" onSubmit={handleBillReviewSubmit}>
-            <Input name="billNumber" placeholder="Bill or invoice number" required />
-            <Input name="billDate" type="date" required />
-            <Select name="transporterId" required defaultValue="">
-              <option value="" disabled>Select transporter</option>
-              {transporters.map((transporter) => (
-                <option key={transporter.id} value={transporter.id}>{transporter.companyName}</option>
-              ))}
-            </Select>
-            <Input name="freightCharges" type="number" min="0" step="0.01" placeholder="Freight charges" required />
-            <Input name="loadingCharges" type="number" min="0" step="0.01" placeholder="Loading charges" />
-            <Input name="unloadingCharges" type="number" min="0" step="0.01" placeholder="Unloading charges" />
-            <Input name="otherCharges" type="number" min="0" step="0.01" placeholder="Other charges" />
-            <Input name="gstAmount" type="number" min="0" step="0.01" placeholder="GST amount" />
-            <div className="md:col-span-2 space-y-3">
-              <p className="text-sm text-muted-foreground">OCR is not configured. Review these values manually before saving the draft.</p>
-              {billError && <p className="text-sm text-destructive" role="alert">{billError}</p>}
-              <Button type="submit" disabled={createBillMutation.isPending}>
-                {createBillMutation.isPending ? 'Saving draft...' : 'Save reviewed draft'}
+          <div className="grid gap-6 md:grid-cols-2">
+            {previewUrl && selectedFile && (
+              <div className="border border-border rounded-lg p-2 bg-muted/30 flex flex-col items-center justify-center min-h-[260px]">
+                {selectedFile.type === 'application/pdf' ? (
+                  <iframe src={previewUrl} title="Uploaded PDF" className="w-full h-72 rounded" />
+                ) : (
+                  <img src={previewUrl} alt="Uploaded transport bill" className="max-h-72 object-contain rounded" />
+                )}
+                <p className="text-xs text-muted-foreground mt-2 truncate max-w-full">{selectedFile.name}</p>
+              </div>
+            )}
+            <form className="grid gap-3" onSubmit={handleBillReviewSubmit}>
+              <Input name="billNumber" placeholder="Bill or LR number (e.g. TB-001)" required />
+              <Input name="billDate" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required />
+              <div className="flex gap-2">
+                <Select name="transporterId" required defaultValue="" className="flex-1">
+                  <option value="" disabled>
+                    {transporters.length === 0 ? 'No transporters — click + Add' : 'Select transporter'}
+                  </option>
+                  {transporters.map((transporter) => (
+                    <option key={transporter.id} value={transporter.id}>{transporter.companyName}</option>
+                  ))}
+                </Select>
+                <Button type="button" variant="outline" size="sm" onClick={() => setIsAddTransporterOpen(true)}>
+                  + Add
+                </Button>
+              </div>
+              <Input name="freightCharges" type="number" min="0" step="0.01" placeholder="Freight charges (₹)" required />
+              <div className="grid grid-cols-2 gap-2">
+                <Input name="loadingCharges" type="number" min="0" step="0.01" placeholder="Loading (₹)" />
+                <Input name="unloadingCharges" type="number" min="0" step="0.01" placeholder="Unloading (₹)" />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Input name="otherCharges" type="number" min="0" step="0.01" placeholder="Other charges (₹)" />
+                <Input name="gstAmount" type="number" min="0" step="0.01" placeholder="GST amount (₹)" />
+              </div>
+              <div className="space-y-3 pt-1">
+                {billError && <p className="text-sm text-destructive" role="alert">{billError}</p>}
+                <Button type="submit" className="w-full" disabled={createBillMutation.isPending}>
+                  {createBillMutation.isPending ? 'Saving bill...' : 'Save Transport Bill'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add Transporter Modal */}
+      <Dialog open={isAddTransporterOpen} onOpenChange={setIsAddTransporterOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add Transporter</DialogTitle>
+            <DialogClose onClick={() => setIsAddTransporterOpen(false)} />
+          </DialogHeader>
+          <form className="space-y-3" onSubmit={handleCreateTransporter}>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="trCode">Code</Label>
+                <Input id="trCode" name="code" placeholder="TR-001" required />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="trName">Company Name</Label>
+                <Input id="trName" name="companyName" placeholder="e.g. Vaishali Transport" required />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="trContact">Contact Person</Label>
+                <Input id="trContact" name="contactPerson" placeholder="Optional" />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="trPhone">Phone</Label>
+                <Input id="trPhone" name="phone" placeholder="9876543210" />
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="trCity">City</Label>
+                <Input id="trCity" name="city" defaultValue="Hajipur" required />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="trState">State</Label>
+                <Input id="trState" name="state" defaultValue="Bihar" required />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="trPin">Pincode</Label>
+                <Input id="trPin" name="pincode" defaultValue="844101" required />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="trAddr">Address</Label>
+              <Input id="trAddr" name="address" defaultValue="Hajipur, Bihar" required />
+            </div>
+            {transporterError && <p className="text-sm text-destructive" role="alert">{transporterError}</p>}
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setIsAddTransporterOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={createTransporterMutation.isPending}>
+                {createTransporterMutation.isPending ? 'Saving...' : 'Save Transporter'}
               </Button>
             </div>
           </form>

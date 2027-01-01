@@ -36,10 +36,12 @@ public class DocumentUploadController {
     @Value("${kta.storage.upload-dir:/tmp/kta-uploads}")
     private String uploadDirectory;
 
-    private static final Set<String> ALLOWED_EXTENSIONS = Set.of("jpg", "jpeg", "png", "pdf");
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of("jpg", "jpeg", "png", "webp", "pdf");
     private static final Set<String> ALLOWED_MIME_TYPES = Set.of(
             "image/jpeg",
+            "image/jpg",
             "image/png",
+            "image/webp",
             "application/pdf"
     );
     private static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
