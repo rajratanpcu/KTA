@@ -194,52 +194,86 @@ export default function TransportBills() {
     setIsExtracting(true)
 
     try {
-      const uploadPromise = uploadDocumentMutation.mutateAsync(file)
-      const ocrPromise = file.type.startsWith('image/')
-        ? extractTextFromImage(file, (pct) => setOcrProgress(pct)).catch(() => '')
-        : Promise.resolve('')
-
-      const [uploadedDocument, rawText] = await Promise.all([uploadPromise, ocrPromise])
+      const uploadedDocument = await uploadDocumentMutation.mutateAsync(file)
       setUploadedDocumentId(uploadedDocument.documentId)
-      setOcrRawText(rawText)
+      const aiData = uploadedDocument.extracted
 
-      if (rawText) {
-        const extracted = parseTransportBillText(
-          rawText,
-          transporters.map((t) => ({ id: t.id, companyName: t.companyName }))
+      if (aiData) {
+        const matchedTr = aiData.transporterName
+          ? transporters.find(
+              (t) =>
+                t.companyName.trim().toLowerCase() === aiData.transporterName!.trim().toLowerCase() ||
+                aiData.transporterName!.toLowerCase().includes(t.companyName.trim().toLowerCase())
+            )
+          : undefined
+        const detectedName = aiData.transporterName?.trim() || ''
+        setDetectedTransporterName(detectedName)
+        setCustomTransporterName(matchedTr ? '' : detectedName)
+        setReviewForm({
+          billNumber: aiData.billNumber || '',
+          billDate: aiData.billDate || new Date().toISOString().slice(0, 10),
+          transporterId: matchedTr ? matchedTr.id : '',
+          vehicleNumber: aiData.vehicleNumber || '',
+          freightCharges: aiData.freightCharges ? String(aiData.freightCharges) : '',
+          loadingCharges: aiData.loadingCharges ? String(aiData.loadingCharges) : '',
+          unloadingCharges: aiData.unloadingCharges ? String(aiData.unloadingCharges) : '',
+          otherCharges: aiData.otherCharges ? String(aiData.otherCharges) : '',
+          gstAmount: aiData.gstAmount ? String(aiData.gstAmount) : '',
+        })
+        setBillItems(
+          (aiData.items || []).map((it) => ({
+            itemName: it.itemName || '',
+            quantity: Number(it.quantity || 1),
+            unit: it.unit || 'Pcs',
+            rate: it.rate ?? 0,
+            amount: it.amount ?? 0,
+          }))
         )
-        setDetectedTransporterName(extracted.detectedTransporterName)
-        setCustomTransporterName(extracted.transporterId ? '' : extracted.detectedTransporterName)
-        setReviewForm({
-          billNumber: extracted.billNumber,
-          billDate: extracted.billDate,
-          transporterId: extracted.transporterId,
-          vehicleNumber: extracted.vehicleNumber,
-          freightCharges: extracted.freightCharges,
-          loadingCharges: extracted.loadingCharges,
-          unloadingCharges: extracted.unloadingCharges,
-          otherCharges: extracted.otherCharges,
-          gstAmount: extracted.gstAmount,
-        })
-        addToast(`Uploaded & extracted fields from "${file.name}"`, 'success')
+        addToast(`AI extracted bill details from "${file.name}"`, 'success')
       } else {
-        setReviewForm({
-          billNumber: '',
-          billDate: new Date().toISOString().slice(0, 10),
-          transporterId: '',
-          vehicleNumber: '',
-          freightCharges: '',
-          loadingCharges: '',
-          unloadingCharges: '',
-          otherCharges: '',
-          gstAmount: '',
-        })
-        addToast(`Uploaded "${file.name}" — review bill details to save`, 'success')
+        const rawText = file.type.startsWith('image/')
+          ? await extractTextFromImage(file, (pct) => setOcrProgress(pct)).catch(() => '')
+          : ''
+        setOcrRawText(rawText)
+
+        if (rawText) {
+          const extracted = parseTransportBillText(
+            rawText,
+            transporters.map((t) => ({ id: t.id, companyName: t.companyName }))
+          )
+          setDetectedTransporterName(extracted.detectedTransporterName)
+          setCustomTransporterName(extracted.transporterId ? '' : extracted.detectedTransporterName)
+          setReviewForm({
+            billNumber: extracted.billNumber,
+            billDate: extracted.billDate,
+            transporterId: extracted.transporterId,
+            vehicleNumber: extracted.vehicleNumber,
+            freightCharges: extracted.freightCharges,
+            loadingCharges: extracted.loadingCharges,
+            unloadingCharges: extracted.unloadingCharges,
+            otherCharges: extracted.otherCharges,
+            gstAmount: extracted.gstAmount,
+          })
+          addToast(`Uploaded & extracted fields from "${file.name}"`, 'success')
+        } else {
+          setReviewForm({
+            billNumber: '',
+            billDate: new Date().toISOString().slice(0, 10),
+            transporterId: '',
+            vehicleNumber: '',
+            freightCharges: '',
+            loadingCharges: '',
+            unloadingCharges: '',
+            otherCharges: '',
+            gstAmount: '',
+          })
+          addToast(`Uploaded "${file.name}" — review bill details to save`, 'success')
+        }
+        setBillItems([])
       }
 
       setIsScanOpen(false)
       setEditingBillId(null)
-      setBillItems([])
       setIsReviewOpen(true)
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Failed to upload transport bill document.'

@@ -3,6 +3,7 @@ package com.kta.erp.controller.transport;
 import com.kta.erp.entity.transport.ScannedDocument;
 import com.kta.erp.repository.transport.ScannedDocumentRepository;
 import com.kta.erp.repository.UserRepository;
+import com.kta.erp.service.transport.TransportBillExtractionService;
 import com.kta.erp.entity.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -32,6 +33,7 @@ public class DocumentUploadController {
 
     private final ScannedDocumentRepository documentRepository;
     private final UserRepository userRepository;
+    private final TransportBillExtractionService extractionService;
 
     @Value("${kta.storage.upload-dir:/tmp/kta-uploads}")
     private String uploadDirectory;
@@ -90,27 +92,31 @@ public class DocumentUploadController {
             String storageFileName = UUID.randomUUID().toString() + "." + extension.toLowerCase();
             Path targetLocation = uploadPath.resolve(storageFileName);
 
-            Files.copy(file.getInputStream(), targetLocation, StandardCopyOption.REPLACE_EXISTING);
+            byte[] fileBytes = file.getBytes();
+            Files.write(targetLocation, fileBytes);
 
-                User uploadedBy = userRepository.findByUsername(principal.getName())
+            User uploadedBy = userRepository.findByUsername(principal.getName())
                     .orElseThrow(() -> new IllegalStateException("Authenticated user was not found"));
 
-                // Record document metadata without trusting client-supplied ownership.
+            // Record document metadata without trusting client-supplied ownership.
             ScannedDocument doc = new ScannedDocument();
-                doc.setFileName(originalFilename);
-                doc.setFileType(contentType);
+            doc.setFileName(originalFilename);
+            doc.setFileType(contentType);
             doc.setFileSize(file.getSize());
-                doc.setFilePath(storageFileName);
-                doc.setUploadedBy(uploadedBy);
-                doc.setUploadedAt(LocalDateTime.now());
+            doc.setFilePath(storageFileName);
+            doc.setUploadedBy(uploadedBy);
+            doc.setUploadedAt(LocalDateTime.now());
 
             ScannedDocument saved = documentRepository.save(doc);
+
+            Map<String, Object> extracted = extractionService.extractBillDetails(fileBytes, contentType);
 
             Map<String, Object> response = new HashMap<>();
             response.put("documentId", saved.getId());
             response.put("originalFilename", saved.getFileName());
             response.put("fileUrl", "/api/transport/documents/download/" + saved.getFilePath());
             response.put("fileSize", saved.getFileSize());
+            response.put("extracted", extracted);
             response.put("message", "Document uploaded successfully");
 
             return ResponseEntity.status(HttpStatus.CREATED).body(response);

@@ -177,11 +177,31 @@ export interface TransportPaymentRequest {
   allocations?: PaymentAllocationRequest[];
 }
 
+export interface ExtractedTransportBillData {
+  billNumber?: string;
+  billDate?: string;
+  transporterName?: string;
+  vehicleNumber?: string;
+  freightCharges?: number;
+  loadingCharges?: number;
+  unloadingCharges?: number;
+  otherCharges?: number;
+  gstAmount?: number;
+  items?: Array<{
+    itemName: string;
+    quantity?: number;
+    unit?: string;
+    rate?: number;
+    amount?: number;
+  }>;
+}
+
 export interface DocumentUploadResponse {
   documentId: number;
   originalFilename: string;
   fileUrl: string;
   fileSize: number;
+  extracted?: ExtractedTransportBillData | null;
   message: string;
 }
 
