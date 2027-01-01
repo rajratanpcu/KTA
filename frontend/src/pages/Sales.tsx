@@ -47,6 +47,7 @@ export default function Sales() {
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [customerPhone, setCustomerPhone] = useState('')
   const [lineItems, setLineItems] = useState<InvoiceItemDraft[]>([])
 
   const [formData, setFormData] = useState<CreateInvoiceInput>({
@@ -182,6 +183,7 @@ export default function Sales() {
       notes: '',
     })
     setLineItems([])
+    setCustomerPhone('')
     setIsCreateOpen(true)
   }
 
@@ -192,11 +194,19 @@ export default function Sales() {
 
     try {
       const validItems = lineItems.filter((i) => i.itemName.trim().length > 0)
+      const combinedNotes = [
+        customerPhone.trim() ? `Mob: ${customerPhone.trim()}` : '',
+        formData.notes?.trim() || '',
+      ]
+        .filter(Boolean)
+        .join(' | ')
       const created = await excelService.createInvoice({
         ...formData,
+        notes: combinedNotes || undefined,
         items: validItems.length > 0 ? validItems : undefined,
       })
       setLineItems([])
+      setCustomerPhone('')
       setStatusMsg({
         type: 'success',
         text: `Invoice #${created.invoiceNumber} for "${created.customerName}" persisted to database successfully.`,
@@ -433,15 +443,27 @@ export default function Sales() {
               </div>
             </div>
 
-            <div className="space-y-1">
-              <Label htmlFor="inv-cust">Customer / Party Name *</Label>
-              <Input
-                id="inv-cust"
-                placeholder="e.g. Rajiv tent house"
-                value={formData.customerName}
-                onChange={(e) => setFormData({ ...formData, customerName: e.target.value })}
-                required
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="inv-cust">Customer / Party Name *</Label>
+                <Input
+                  id="inv-cust"
+                  placeholder="e.g. Rajiv tent house"
+                  value={formData.customerName}
+                  onChange={(e) => setFormData({ ...formData, customerName: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="inv-phone">Mobile Number</Label>
+                <Input
+                  id="inv-phone"
+                  type="tel"
+                  placeholder="e.g. 9876543210"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                />
+              </div>
             </div>
 
             <div className="space-y-2 border border-border rounded-md p-3">
