@@ -3,6 +3,9 @@ import {
   FileText,
   Upload,
   Eye,
+  Pencil,
+  Trash2,
+  Plus,
   DollarSign,
   Search,
   AlertCircle,
@@ -31,9 +34,12 @@ import {
   demoTransportPayments,
 } from '@/data/transportData'
 import type { TransportBill } from '@/types/transport'
-import { useCreateTransportBill, useCreateTransportPayment, useCreateTransporter, useTransportBills, useTransporters, useTransportPayments, useUploadTransportDocument } from '@/hooks/use-transport-queries'
+import { useCreateTransportBill, useUpdateTransportBill, useCreateTransportPayment, useCreateTransporter, useTransportBills, useTransporters, useTransportPayments, useUploadTransportDocument } from '@/hooks/use-transport-queries'
+import { useProducts } from '@/hooks/use-core-queries'
+import type { TransportBillItemRequest } from '@/services/transport-api'
 import { useToast } from '@/components/ui/toast'
 import { Label } from '@/components/ui/label'
+import { extractTextFromImage, parseTransportBillText } from '@/utils/transport-bill-ocr'
 import type { TransportBillResponse, TransportPaymentResponse, TransporterResponse } from '@/services/transport-api'
 import type { TransportPayment, Transporter } from '@/types/transport'
 
@@ -74,8 +80,10 @@ export default function TransportBills() {
   const transportPaymentsQuery = useTransportPayments()
   const uploadDocumentMutation = useUploadTransportDocument()
   const createBillMutation = useCreateTransportBill()
+  const updateBillMutation = useUpdateTransportBill()
   const createPaymentMutation = useCreateTransportPayment()
   const createTransporterMutation = useCreateTransporter()
+  const { data: catalogProducts } = useProducts()
   const { addToast } = useToast()
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -91,7 +99,24 @@ export default function TransportBills() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [scanError, setScanError] = useState('')
   const [isExtracting, setIsExtracting] = useState(false)
+  const [ocrProgress, setOcrProgress] = useState<number>(0)
+  const [ocrRawText, setOcrRawText] = useState('')
+  const [detectedTransporterName, setDetectedTransporterName] = useState('')
+  const [reviewForm, setReviewForm] = useState({
+    billNumber: '',
+    billDate: new Date().toISOString().slice(0, 10),
+    transporterId: '',
+    vehicleNumber: '',
+    freightCharges: '',
+    loadingCharges: '',
+    unloadingCharges: '',
+    otherCharges: '',
+    gstAmount: '',
+  })
   const [uploadedDocumentId, setUploadedDocumentId] = useState<number | null>(null)
+  const [editingBillId, setEditingBillId] = useState<number | null>(null)
+  const [isViewOpen, setIsViewOpen] = useState(false)
+  const [billItems, setBillItems] = useState<TransportBillItemRequest[]>([])
   const [billError, setBillError] = useState('')
   const [transporterError, setTransporterError] = useState('')
 
@@ -156,6 +181,9 @@ export default function TransportBills() {
 
     setScanError('')
     setBillError('')
+    setOcrProgress(0)
+    setOcrRawText('')
+    setDetectedTransporterName('')
     setSelectedFile(file)
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl)
@@ -164,11 +192,52 @@ export default function TransportBills() {
     setIsExtracting(true)
 
     try {
-      const uploadedDocument = await uploadDocumentMutation.mutateAsync(file)
+      const uploadPromise = uploadDocumentMutation.mutateAsync(file)
+      const ocrPromise = file.type.startsWith('image/')
+        ? extractTextFromImage(file, (pct) => setOcrProgress(pct)).catch(() => '')
+        : Promise.resolve('')
+
+      const [uploadedDocument, rawText] = await Promise.all([uploadPromise, ocrPromise])
       setUploadedDocumentId(uploadedDocument.documentId)
+      setOcrRawText(rawText)
+
+      if (rawText) {
+        const extracted = parseTransportBillText(
+          rawText,
+          transporters.map((t) => ({ id: t.id, companyName: t.companyName }))
+        )
+        setDetectedTransporterName(extracted.detectedTransporterName)
+        setReviewForm({
+          billNumber: extracted.billNumber,
+          billDate: extracted.billDate,
+          transporterId: extracted.transporterId,
+          vehicleNumber: extracted.vehicleNumber,
+          freightCharges: extracted.freightCharges,
+          loadingCharges: extracted.loadingCharges,
+          unloadingCharges: extracted.unloadingCharges,
+          otherCharges: extracted.otherCharges,
+          gstAmount: extracted.gstAmount,
+        })
+        addToast(`Uploaded & extracted fields from "${file.name}"`, 'success')
+      } else {
+        setReviewForm({
+          billNumber: '',
+          billDate: new Date().toISOString().slice(0, 10),
+          transporterId: '',
+          vehicleNumber: '',
+          freightCharges: '',
+          loadingCharges: '',
+          unloadingCharges: '',
+          otherCharges: '',
+          gstAmount: '',
+        })
+        addToast(`Uploaded "${file.name}" — review bill details to save`, 'success')
+      }
+
       setIsScanOpen(false)
+      setEditingBillId(null)
+      setBillItems([])
       setIsReviewOpen(true)
-      addToast(`Uploaded "${file.name}" — review bill details to save`, 'success')
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Failed to upload transport bill document.'
       setScanError(msg)
@@ -178,31 +247,89 @@ export default function TransportBills() {
     }
   }
 
+  const handleEditBill = (bill: TransportBill) => {
+    setEditingBillId(Number(bill.id))
+    setBillError('')
+    setOcrRawText('')
+    setDetectedTransporterName('')
+    setSelectedFile(null)
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl)
+      setPreviewUrl(null)
+    }
+    setUploadedDocumentId(null)
+    setReviewForm({
+      billNumber: bill.billNumber,
+      billDate: bill.billDate.slice(0, 10),
+      transporterId: bill.transporterId,
+      vehicleNumber: bill.vehicleNumber || '',
+      freightCharges: String(bill.freightCharges ?? 0),
+      loadingCharges: String(bill.loadingCharges ?? 0),
+      unloadingCharges: String(bill.unloadingCharges ?? 0),
+      otherCharges: String(bill.otherCharges ?? 0),
+      gstAmount: String(bill.gstAmount ?? 0),
+    })
+    setBillItems(
+      (bill.items || []).map((it) => ({
+        itemName: it.itemName,
+        productId: it.productId ? Number(it.productId) : undefined,
+        productCode: it.productCode || undefined,
+        quantity: Number(it.quantity),
+        unit: it.unit || 'Pcs',
+        rate: it.rate ?? undefined,
+        amount: it.amount ?? undefined,
+      }))
+    )
+    setIsReviewOpen(true)
+  }
+
+  const handleViewBill = (bill: TransportBill) => {
+    setSelectedBill(bill)
+    setIsViewOpen(true)
+  }
+
+  const handleAddBillItem = () => {
+    setBillItems((prev) => [
+      ...prev,
+      { itemName: '', quantity: 1, unit: 'Pcs', rate: 0, amount: 0 },
+    ])
+  }
+
   const handleBillReviewSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const formData = new FormData(event.currentTarget)
+    const payload = {
+      billNumber: reviewForm.billNumber.trim(),
+      billDate: reviewForm.billDate,
+      transporterId: Number(reviewForm.transporterId),
+      vehicleNumber: reviewForm.vehicleNumber.trim() || undefined,
+      freightCharges: Number(reviewForm.freightCharges || 0),
+      loadingCharges: Number(reviewForm.loadingCharges || 0),
+      unloadingCharges: Number(reviewForm.unloadingCharges || 0),
+      otherCharges: Number(reviewForm.otherCharges || 0),
+      gstAmount: Number(reviewForm.gstAmount || 0),
+      status: 'PENDING',
+      scannedDocumentId: uploadedDocumentId ?? undefined,
+      needsReview: editingBillId === null,
+      items: billItems.filter((it) => it.itemName.trim().length > 0),
+    }
+
     try {
-      await createBillMutation.mutateAsync({
-        billNumber: String(formData.get('billNumber')),
-        billDate: String(formData.get('billDate')),
-        transporterId: Number(formData.get('transporterId')),
-        freightCharges: Number(formData.get('freightCharges')),
-        loadingCharges: Number(formData.get('loadingCharges') || 0),
-        unloadingCharges: Number(formData.get('unloadingCharges') || 0),
-        otherCharges: Number(formData.get('otherCharges') || 0),
-        gstAmount: Number(formData.get('gstAmount') || 0),
-        status: 'PENDING',
-        scannedDocumentId: uploadedDocumentId ?? undefined,
-        needsReview: true,
-      })
+      if (editingBillId !== null) {
+        await updateBillMutation.mutateAsync({ id: editingBillId, data: payload })
+        addToast('Transport bill updated successfully', 'success')
+      } else {
+        await createBillMutation.mutateAsync(payload)
+        addToast('Transport bill saved to database', 'success')
+      }
       setIsReviewOpen(false)
+      setEditingBillId(null)
       setUploadedDocumentId(null)
+      setBillItems([])
       if (previewUrl) {
         URL.revokeObjectURL(previewUrl)
         setPreviewUrl(null)
       }
       setSelectedFile(null)
-      addToast('Transport bill saved to database', 'success')
     } catch (error) {
       setBillError(error instanceof Error ? error.message : 'Unable to save the transport bill.')
     }
@@ -452,17 +579,28 @@ export default function TransportBills() {
                           </Badge>
                         </TableCell>
                         <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-2">
+                          <div className="flex items-center justify-end gap-1">
                             <Button
                               variant="ghost"
                               size="icon"
+                              title="View bill & products"
+                              onClick={() => handleViewBill(bill)}
                             >
                               <Eye className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="Edit bill"
+                              onClick={() => handleEditBill(bill)}
+                            >
+                              <Pencil className="h-4 w-4" />
                             </Button>
                             {bill.balanceDue > 0 && (
                               <Button
                                 variant="ghost"
                                 size="icon"
+                                title="Record payment"
                                 onClick={() => handleRecordPayment(bill)}
                               >
                                 <DollarSign className="h-4 w-4" />
@@ -656,9 +794,11 @@ export default function TransportBills() {
             ) : (
               <div className="text-center py-12">
                 <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
-                <h3 className="font-semibold mb-2">Extracting Bill Information...</h3>
+                <h3 className="font-semibold mb-2">
+                  Extracting Bill Information{ocrProgress > 0 ? ` (${ocrProgress}%)` : '...'}
+                </h3>
                 <p className="text-sm text-muted-foreground">
-                  OCR is pending. Review the uploaded document and enter values manually if extraction is unavailable.
+                  Uploading document and running OCR to auto-fill bill number, date, transporter, and charges.
                 </p>
               </div>
             )}
@@ -666,11 +806,11 @@ export default function TransportBills() {
         </DialogContent>
       </Dialog>
 
-      {/* Manual review dialog with live document preview */}
+      {/* Review / Edit Transport Bill dialog */}
       <Dialog open={isReviewOpen} onOpenChange={setIsReviewOpen}>
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Review Scanned Transport Bill</DialogTitle>
+            <DialogTitle>{editingBillId !== null ? 'Edit Transport Bill' : 'Review Scanned Transport Bill'}</DialogTitle>
             <DialogClose onClick={() => setIsReviewOpen(false)} />
           </DialogHeader>
           <div className="grid gap-6 md:grid-cols-2">
@@ -685,10 +825,41 @@ export default function TransportBills() {
               </div>
             )}
             <form className="grid gap-3" onSubmit={handleBillReviewSubmit}>
-              <Input name="billNumber" placeholder="Bill or LR number (e.g. TB-001)" required />
-              <Input name="billDate" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required />
+              {ocrRawText && (
+                <div className="rounded-md bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+                  OCR extracted fields automatically{detectedTransporterName ? ` • Detected: ${detectedTransporterName}` : ''}. Verify before saving.
+                </div>
+              )}
+              <Input
+                name="billNumber"
+                placeholder="Bill or LR number (e.g. TB-001)"
+                value={reviewForm.billNumber}
+                onChange={(e) => setReviewForm((p) => ({ ...p, billNumber: e.target.value }))}
+                required
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  name="billDate"
+                  type="date"
+                  value={reviewForm.billDate}
+                  onChange={(e) => setReviewForm((p) => ({ ...p, billDate: e.target.value }))}
+                  required
+                />
+                <Input
+                  name="vehicleNumber"
+                  placeholder="Vehicle # (optional)"
+                  value={reviewForm.vehicleNumber}
+                  onChange={(e) => setReviewForm((p) => ({ ...p, vehicleNumber: e.target.value }))}
+                />
+              </div>
               <div className="flex gap-2">
-                <Select name="transporterId" required defaultValue="" className="flex-1">
+                <Select
+                  name="transporterId"
+                  required
+                  value={reviewForm.transporterId}
+                  onChange={(e) => setReviewForm((p) => ({ ...p, transporterId: e.target.value }))}
+                  className="flex-1"
+                >
                   <option value="" disabled>
                     {transporters.length === 0 ? 'No transporters — click + Add' : 'Select transporter'}
                   </option>
@@ -700,23 +871,216 @@ export default function TransportBills() {
                   + Add
                 </Button>
               </div>
-              <Input name="freightCharges" type="number" min="0" step="0.01" placeholder="Freight charges (₹)" required />
+              <Input
+                name="freightCharges"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="Freight charges (₹)"
+                value={reviewForm.freightCharges}
+                onChange={(e) => setReviewForm((p) => ({ ...p, freightCharges: e.target.value }))}
+                required
+              />
               <div className="grid grid-cols-2 gap-2">
-                <Input name="loadingCharges" type="number" min="0" step="0.01" placeholder="Loading (₹)" />
-                <Input name="unloadingCharges" type="number" min="0" step="0.01" placeholder="Unloading (₹)" />
+                <Input
+                  name="loadingCharges"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Loading (₹)"
+                  value={reviewForm.loadingCharges}
+                  onChange={(e) => setReviewForm((p) => ({ ...p, loadingCharges: e.target.value }))}
+                />
+                <Input
+                  name="unloadingCharges"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Unloading (₹)"
+                  value={reviewForm.unloadingCharges}
+                  onChange={(e) => setReviewForm((p) => ({ ...p, unloadingCharges: e.target.value }))}
+                />
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <Input name="otherCharges" type="number" min="0" step="0.01" placeholder="Other charges (₹)" />
-                <Input name="gstAmount" type="number" min="0" step="0.01" placeholder="GST amount (₹)" />
+                <Input
+                  name="otherCharges"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Other charges (₹)"
+                  value={reviewForm.otherCharges}
+                  onChange={(e) => setReviewForm((p) => ({ ...p, otherCharges: e.target.value }))}
+                />
+                <Input
+                  name="gstAmount"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="GST amount (₹)"
+                  value={reviewForm.gstAmount}
+                  onChange={(e) => setReviewForm((p) => ({ ...p, gstAmount: e.target.value }))}
+                />
               </div>
+              {ocrRawText && (
+                <details className="text-xs border border-border rounded-md p-2 bg-muted/30">
+                  <summary className="cursor-pointer font-medium text-muted-foreground">
+                    View raw extracted OCR text
+                  </summary>
+                  <pre className="mt-2 whitespace-pre-wrap text-[11px] max-h-28 overflow-y-auto text-foreground/80">
+                    {ocrRawText}
+                  </pre>
+                </details>
+              )}
+
+              {/* Purchased / Godown Product Line Items */}
+              <div className="border border-border rounded-md p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Purchased / Godown Products ({billItems.length})
+                  </span>
+                  <Button type="button" variant="outline" size="sm" onClick={handleAddBillItem}>
+                    <Plus className="h-3.5 w-3.5 mr-1" />
+                    Add Product
+                  </Button>
+                </div>
+                {billItems.map((it, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                    <Select
+                      value={it.productId ? String(it.productId) : ''}
+                      onChange={(e) => {
+                        const prodId = Number(e.target.value)
+                        const prod = (catalogProducts || []).find((p) => p.id === prodId)
+                        setBillItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx
+                              ? {
+                                  ...row,
+                                  productId: prod ? prod.id : undefined,
+                                  productCode: prod ? prod.sku : undefined,
+                                  itemName: prod ? prod.name : row.itemName,
+                                  unit: prod?.unitAbbreviation || row.unit || 'Pcs',
+                                  rate: prod ? Number(prod.purchasePrice || 0) : row.rate,
+                                }
+                              : row
+                          )
+                        )
+                      }}
+                      className="col-span-5 h-8 text-xs"
+                    >
+                      <option value="">Select godown product...</option>
+                      {(catalogProducts || []).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.sku})
+                        </option>
+                      ))}
+                    </Select>
+                    <Input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      placeholder="Qty"
+                      value={it.quantity}
+                      onChange={(e) =>
+                        setBillItems((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, quantity: Number(e.target.value) } : row))
+                        )
+                      }
+                      className="col-span-2 h-8 text-xs"
+                    />
+                    <Input
+                      placeholder="Unit"
+                      value={it.unit}
+                      onChange={(e) =>
+                        setBillItems((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, unit: e.target.value } : row))
+                        )
+                      }
+                      className="col-span-2 h-8 text-xs"
+                    />
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="Rate"
+                      value={it.rate ?? ''}
+                      onChange={(e) =>
+                        setBillItems((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, rate: Number(e.target.value) } : row))
+                        )
+                      }
+                      className="col-span-2 h-8 text-xs"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="col-span-1 h-8 w-8 text-destructive"
+                      onClick={() => setBillItems((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+
               <div className="space-y-3 pt-1">
                 {billError && <p className="text-sm text-destructive" role="alert">{billError}</p>}
-                <Button type="submit" className="w-full" disabled={createBillMutation.isPending}>
-                  {createBillMutation.isPending ? 'Saving bill...' : 'Save Transport Bill'}
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={createBillMutation.isPending || updateBillMutation.isPending}
+                >
+                  {createBillMutation.isPending || updateBillMutation.isPending
+                    ? 'Saving bill...'
+                    : editingBillId !== null
+                    ? 'Update Transport Bill'
+                    : 'Save Transport Bill'}
                 </Button>
               </div>
             </form>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* View Transport Bill Details Modal */}
+      <Dialog open={isViewOpen} onOpenChange={setIsViewOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Transport Bill {selectedBill?.billNumber}</DialogTitle>
+            <DialogClose onClick={() => setIsViewOpen(false)} />
+          </DialogHeader>
+          {selectedBill && (
+            <div className="space-y-4 text-sm">
+              <div className="grid grid-cols-2 gap-3 p-3 rounded-md bg-muted/40 border border-border">
+                <div><span className="text-muted-foreground">Transporter:</span> <span className="font-medium">{selectedBill.transporterName}</span></div>
+                <div><span className="text-muted-foreground">Date:</span> <span className="font-medium">{selectedBill.billDate}</span></div>
+                <div><span className="text-muted-foreground">Vehicle:</span> <span className="font-medium">{selectedBill.vehicleNumber || '-'}</span></div>
+                <div><span className="text-muted-foreground">Total:</span> <span className="font-bold">₹{selectedBill.totalAmount.toLocaleString('en-IN')}</span></div>
+              </div>
+              <div>
+                <h4 className="font-semibold mb-2">Purchased / Godown Products ({selectedBill.items.length})</h4>
+                {selectedBill.items.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No product line items attached. Click Edit to add products.</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {selectedBill.items.map((it) => (
+                      <div key={it.id} className="flex justify-between border-b border-border py-1 text-xs">
+                        <span>{it.itemName} {it.productCode ? `(${it.productCode})` : ''}</span>
+                        <span>{it.quantity} {it.unit}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setIsViewOpen(false)}>Close</Button>
+                <Button onClick={() => { setIsViewOpen(false); handleEditBill(selectedBill) }}>
+                  <Pencil className="h-3.5 w-3.5 mr-1.5" />
+                  Edit Bill
+                </Button>
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
@@ -735,7 +1099,13 @@ export default function TransportBills() {
               </div>
               <div className="space-y-1">
                 <Label htmlFor="trName">Company Name</Label>
-                <Input id="trName" name="companyName" placeholder="e.g. Vaishali Transport" required />
+                <Input
+                  id="trName"
+                  name="companyName"
+                  defaultValue={detectedTransporterName}
+                  placeholder="e.g. Vaishali Transport"
+                  required
+                />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
